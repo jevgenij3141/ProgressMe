@@ -67,6 +67,9 @@ button.evolution-card:hover { background: linear-gradient(120deg, #362922, #5c42
 .evolution-backing { padding: 3px; background-image: url("resource:///io/github/progressme/ProgressMe/evolutions/backdrop.png");
   background-size: 100% 100%; background-repeat: no-repeat; }
 .evolution-title { font-family: serif; font-weight: bold; }
+.wallet-button { min-height: 24px; padding: 1px 9px; }
+.wallet-button picture { min-width: 24px; min-height: 24px; }
+.quest-card { padding: 8px 10px; border-bottom: 1px solid @pme_border; background: @pme_input; }
 )CSS";
 
 } // namespace

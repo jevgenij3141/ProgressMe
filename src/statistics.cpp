@@ -23,7 +23,7 @@ struct PlotArea {
 
 struct View {
     explicit View(const Database& journal)
-        : database(journal), today(stat_day(pme::today())), enabled(journal.size(), true) {}
+        : database(journal), today(stat_day(pme::today())), enabled(journal.projects.size(), true) {}
 
     const Database& database;
     const StatDay today;
@@ -133,10 +133,10 @@ void View::choose(StatPeriod period) {
             line(cr, 2, h / 2.0, w - 2, h / 2.0);
         }, const_cast<char*>(colors[project % colors.size()]), nullptr);
         append(row, swatch);
-        auto* name = text(database[project].title.c_str(), nullptr);
+        auto* name = text(database.projects[project].title.c_str(), nullptr);
         gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
         gtk_widget_set_hexpand(name, true);
-        gtk_widget_set_tooltip_text(name, database[project].title.c_str());
+        gtk_widget_set_tooltip_text(name, database.projects[project].title.c_str());
         append(row, name);
         gtk_check_button_set_child(GTK_CHECK_BUTTON(check), row);
         gtk_check_button_set_active(GTK_CHECK_BUTTON(check), enabled[project]);
@@ -279,7 +279,7 @@ std::string View::tooltip(int index) const {
     for (size_t s = 0; s < stats.series.size(); ++s) {
         const auto project = stats.series[s].project;
         if (!enabled[project] || plot[s][index] == 0) continue;
-        if (included++ < 10) description += "\n" + database[project].title + "  " + decimal(plot[s][index], "%.2f") + tr(" h/day");
+        if (included++ < 10) description += "\n" + database.projects[project].title + "  " + decimal(plot[s][index], "%.2f") + tr(" h/day");
         else ++others;
     }
     if (!included) description += "\n0 h/day";

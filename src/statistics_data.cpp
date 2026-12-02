@@ -54,7 +54,7 @@ Statistics calculate_statistics(const Database& database, StatPeriod period, Sta
     stats.range = {subtract_months(today, months_per_period[static_cast<size_t>(period)]) + days{1}, today};
     if (period == StatPeriod::All) {
         std::optional<StatDay> first_entry;
-        for (const auto& project : database) {
+        for (const auto& project : database.projects) {
             for (const auto& entry : project.entries) {
                 const auto date = stat_day(entry.date);
                 first_entry = first_entry ? std::min(*first_entry, date) : date;
@@ -66,9 +66,9 @@ Statistics calculate_statistics(const Database& database, StatPeriod period, Sta
 
     std::map<StatDay, std::int64_t> totals_by_day;
     long double quality_sum = 0;
-    for (size_t index = 0; index < database.size(); ++index) {
+    for (size_t index = 0; index < database.projects.size(); ++index) {
         StatSeries series{index, {}};
-        for (const auto& entry : database[index].entries) {
+        for (const auto& entry : database.projects[index].entries) {
             const auto date = stat_day(entry.date);
             if (date < stats.range.first || date > stats.range.last) continue;
             series.minutes[date] += entry.minutes;

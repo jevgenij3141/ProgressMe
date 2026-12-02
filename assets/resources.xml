@@ -1,6 +1,7 @@
 <gresources>
   <gresource prefix="/io/github/progressme/ProgressMe">
     <file>splash.png</file>
+    <file>wallet.png</file>
     <file alias="icons/512x512/apps/io.github.progressme.ProgressMe.png">icon.png</file>
     <file>evolutions/backdrop.png</file>
     <file>evolutions/matter.png</file>

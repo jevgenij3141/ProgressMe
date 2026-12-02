@@ -1,6 +1,7 @@
 #include "cloud.hpp"
 #include "i18n.hpp"
 #include "statistics.hpp"
+#include "rewards.hpp"
 #include "storage.hpp"
 #include "theme.hpp"
 
@@ -300,6 +301,7 @@ private:
     GtkWidget *entry_title_{}, *entry_error_{}, *entry_count_{}, *entry_empty_{}, *history_{};
     GtkWidget *entry_save_{}, *entry_cancel_{}, *days_{}, *level_{}, *bar_{}, *next_{}, *status_{};
     GtkWidget *evolution_button_{}, *evolution_image_{}, *evolution_title_{};
+    GtkWidget* wallet_balance_ = nullptr;
     const Evolution* shown_evolution_ = nullptr;
 
     void build_window();
@@ -322,6 +324,7 @@ private:
     void refresh_projects(int selected);
     void select_project(int index);
     void refresh_history();
+    void refresh_wallet();
     void reset_form();
     void edit_entry(int index);
     void save_entry();
@@ -544,7 +547,8 @@ void App::build_menu(GtkWidget* root) {
     menu(tr("Progress"), MenuIcon::Progress, {{tr("New…"), "win.new-project", MenuIcon::New},
         {tr("Edit project…"), "win.edit-project", MenuIcon::Edit}, {tr("Delete project…"), "win.delete-project", MenuIcon::Remove},
         {tr("Edit entry"), "win.edit-entry", MenuIcon::Edit}, {tr("Delete entry…"), "win.delete-entry", MenuIcon::Remove},
-        {tr("Statistics…"), "win.statistics", MenuIcon::Progress}});
+        {tr("Statistics…"), "win.statistics", MenuIcon::Progress},
+        {tr("Wallet"), "win.wallet", MenuIcon::File}, {tr("Quests"), "win.quests", MenuIcon::Progress}});
     menu(tr("Settings"), MenuIcon::Settings, {{tr("Appearance…"), "win.appearance", MenuIcon::Appearance},
         {tr("Language…"), "win.language", MenuIcon::Settings},
         {tr("Cloud Sync…"), "win.cloud", MenuIcon::Save}});
@@ -595,7 +599,7 @@ GtkWidget* App::build_content() {
     gtk_paned_set_start_child(GTK_PANED(inner_vertical_), build_history());
     auto* experience = build_experience();
     auto* progress_scroll = scrolled(experience);
-    gtk_widget_set_size_request(progress_scroll, -1, 96);
+    gtk_widget_set_size_request(progress_scroll, -1, 132);
     gtk_paned_set_end_child(GTK_PANED(inner_vertical_), progress_scroll);
     gtk_paned_set_resize_start_child(GTK_PANED(outer_vertical_), false);
     gtk_paned_set_resize_start_child(GTK_PANED(inner_vertical_), true);
@@ -759,12 +763,14 @@ GtkWidget* App::build_history() {
 }
 
 GtkWidget* App::build_experience() {
-    auto* panel = box(GTK_ORIENTATION_HORIZONTAL, 12);
+    auto* panel = box(GTK_ORIENTATION_VERTICAL, 5);
     gtk_widget_add_css_class(panel, "panel");
+    auto* top = box(GTK_ORIENTATION_HORIZONTAL, 12);
+    add(panel, top);
     auto* experience = box(GTK_ORIENTATION_VERTICAL, 5);
     gtk_widget_set_hexpand(experience, true);
     gtk_widget_set_valign(experience, GTK_ALIGN_CENTER);
-    add(panel, experience);
+    add(top, experience);
     auto* heading = box(GTK_ORIENTATION_HORIZONTAL, 7);
     level_ = label("", "section-title");
     days_ = label("", "muted");
@@ -793,14 +799,28 @@ GtkWidget* App::build_experience() {
     gtk_label_set_max_width_chars(GTK_LABEL(evolution_title_), 12);
     add(portrait, evolution_title_);
     gtk_button_set_child(GTK_BUTTON(evolution_button_), portrait);
-    add(panel, evolution_button_);
+    add(top, evolution_button_);
+
+    auto* wallet = action_button("", "win.wallet");
+    gtk_widget_add_css_class(wallet, "wallet-button");
+    gtk_widget_set_halign(wallet, GTK_ALIGN_END);
+    gtk_widget_set_tooltip_text(wallet, tr("Open wallet"));
+    auto* wallet_content = box(GTK_ORIENTATION_HORIZONTAL, 6);
+    auto* chest = gtk_picture_new_for_resource("/io/github/progressme/ProgressMe/wallet.png");
+    gtk_picture_set_content_fit(GTK_PICTURE(chest), GTK_CONTENT_FIT_CONTAIN);
+    gtk_widget_set_size_request(chest, 23, 23);
+    add(wallet_content, chest);
+    wallet_balance_ = label(crowns(0).c_str(), "section-title");
+    add(wallet_content, wallet_balance_);
+    gtk_button_set_child(GTK_BUTTON(wallet), wallet_content);
+    add(panel, wallet);
     return panel;
 }
 
 void App::register_actions() {
     for (const auto* name : {"new-file", "open", "save", "save-as", "quit", "new-project", "edit-project",
          "delete-project", "add-entry", "edit-entry", "delete-entry", "cancel-entry", "appearance", "cloud",
-         "statistics", "evolution", "language", "about"}) {
+         "statistics", "evolution", "wallet", "quests", "language", "about"}) {
         auto* command = g_simple_action_new(name, nullptr);
         g_signal_connect(command, "activate", G_CALLBACK(+[](GSimpleAction* action, GVariant*, gpointer data) {
             static_cast<App*>(data)->action(g_action_get_name(G_ACTION(action)));
@@ -844,10 +864,20 @@ void App::action(const std::string& name) {
         else if (name == "appearance") show_appearance();
         else if (name == "cloud") show_cloud();
         else if (name == "statistics") show_statistics(window_, database_);
+        else if (name == "wallet" || name == "quests") {
+            if (path_.empty() || (cloud_waiting_for_file_ && path_ == cloud_.path))
+                throw std::runtime_error(tr("Open a local journal before using rewards."));
+            const auto save = [this] {
+                write_database(database_);
+                refresh_wallet();
+            };
+            if (name == "wallet") show_wallet(window_, database_, save);
+            else show_quests(window_, database_, save);
+        }
         else if (name == "evolution" && project()) show_evolution();
         else if (name == "language") show_language();
         else if (name == "about")
-            gtk_show_about_dialog(window_, "program-name", "Progress Me", "version", "1.3.0",
+            gtk_show_about_dialog(window_, "program-name", "Progress Me", "version", "1.4.0",
                 "logo-icon-name", app_id, "comments", tr("A desktop log for projects, practice, and learning."), nullptr);
     } catch (const std::exception& error) {
         message(window_, GTK_MESSAGE_ERROR, tr("Could not complete the action"), error.what());
@@ -1007,13 +1037,13 @@ void App::apply_layout() {
 }
 
 Project* App::project() {
-    return selected_ >= 0 && static_cast<size_t>(selected_) < database_.size() ? &database_[selected_] : nullptr;
+    return selected_ >= 0 && static_cast<size_t>(selected_) < database_.projects.size() ? &database_.projects[selected_] : nullptr;
 }
 
 void App::refresh_projects(int selected) {
     const auto was_restoring = std::exchange(restoring_, true);
     clear_list(project_list_);
-    for (const auto& project : database_) {
+    for (const auto& project : database_.projects) {
         auto* row = box(GTK_ORIENTATION_HORIZONTAL, 8);
         gtk_widget_add_css_class(row, "project-row");
         add(row, tile(project));
@@ -1023,9 +1053,9 @@ void App::refresh_projects(int selected) {
         add(row, name);
         gtk_list_box_append(GTK_LIST_BOX(project_list_), row);
     }
-    const auto count = database_.size();
+    const auto count = database_.projects.size();
     set_label(project_count_, count_label(count, "project", "projects", "проект", "проекта", "проектов"));
-    selected = database_.empty() ? -1 : std::clamp(selected, 0, static_cast<int>(count) - 1);
+    selected = count == 0 ? -1 : std::clamp(selected, 0, static_cast<int>(count) - 1);
     if (selected >= 0) gtk_list_box_select_row(GTK_LIST_BOX(project_list_),
         gtk_list_box_get_row_at_index(GTK_LIST_BOX(project_list_), selected));
     restoring_ = was_restoring;
@@ -1051,7 +1081,12 @@ void App::select_project(int index) {
     queue_settings();
 }
 
+void App::refresh_wallet() {
+    set_label(wallet_balance_, crowns(calculate_wallet(database_).balance()));
+}
+
 void App::refresh_history() {
+    refresh_wallet();
     clear_list(history_);
     for (const char* name : {"edit-entry", "delete-entry"})
         g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(window_), name)), false);
@@ -1229,7 +1264,7 @@ void App::show_editor(int index) {
     gtk_widget_add_css_class(panel, "panel");
     add(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
 
-    const Project initial = index < 0 ? Project{} : database_[index];
+    const Project initial = index < 0 ? Project{} : database_.projects[index];
     auto* title = entry(tr("Project name"));
     gtk_entry_set_max_length(GTK_ENTRY(title), 160);
     gtk_entry_set_activates_default(GTK_ENTRY(title), true);
@@ -1308,17 +1343,18 @@ void App::show_editor(int index) {
             g_snprintf(hex, sizeof(hex), "#%02x%02x%02x", static_cast<unsigned>(std::lround(color.red * 255)),
                        static_cast<unsigned>(std::lround(color.green * 255)), static_cast<unsigned>(std::lround(color.blue * 255)));
             auto* self = editor->app;
-            auto& db = self->database_;
+            auto& db = self->database_.projects;
             const bool creating = editor->index < 0;
             const int index = creating ? static_cast<int>(db.size()) : editor->index;
-            Project metadata{std::move(title), description.get(), hex, editor->icon, {}};
+            Project metadata{std::move(title), description.get(), hex, editor->icon, {},
+                             creating ? new_project_id() : db[index].id};
             if (creating) db.push_back(std::move(metadata));
             else {
                 std::swap(metadata.entries, db[index].entries);
                 std::swap(metadata, db[index]);
             }
             try {
-                self->write_database(db);
+                self->write_database(self->database_);
             } catch (const std::exception& error) {
                 if (creating) db.pop_back();
                 else {
@@ -1346,11 +1382,11 @@ void App::remove_project() {
         auto* self = static_cast<App*>(data);
         if (response == GTK_RESPONSE_ACCEPT) {
             const int index = self->selected_;
-            auto& db = self->database_;
+            auto& db = self->database_.projects;
             auto removed = std::move(db[index]);
             db.erase(db.begin() + index);
             try {
-                self->write_database(db);
+                self->write_database(self->database_);
                 self->refresh_projects(index);
             } catch (const std::exception& error) {
                 db.insert(db.begin() + index, std::move(removed));

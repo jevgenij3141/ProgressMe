@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glib.h>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,9 +22,39 @@ struct Project {
     std::string color = "#82aaff";
     int icon = 0;
     std::vector<Entry> entries;
+    std::string id;
 };
 
-using Database = std::vector<Project>;
+struct Purchase {
+    std::string date;
+    int amount;
+    std::string description;
+};
+
+enum class QuestMetric { Sessions, Minutes };
+
+struct QuestGoal {
+    std::string project_id;
+    std::string project_title;
+    QuestMetric metric;
+    int target;
+    std::int64_t baseline;
+};
+
+struct Quest {
+    std::string title;
+    std::string reward;
+    std::vector<QuestGoal> goals;
+    std::string claimed_on;
+};
+
+struct Database {
+    std::vector<Project> projects;
+    std::vector<Purchase> purchases;
+    std::vector<Quest> quests;
+
+    bool empty() const { return projects.empty() && purchases.empty() && quests.empty(); }
+};
 
 struct Settings {
     int width = 1120;
@@ -44,6 +75,7 @@ struct Progress {
 };
 
 bool valid_date(const std::string& date);
+std::string new_project_id();
 std::string today();
 Progress calculate_progress(const std::vector<Entry>& entries);
 std::string app_path(const char* root, const char* filename);
