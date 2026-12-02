@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "statistics.hpp"
 
 #include <algorithm>
@@ -65,11 +66,11 @@ std::string decimal(double value, const char* format = "%.1f") {
 }
 
 std::string duration(std::int64_t minutes) {
-    if (minutes < 60) return std::to_string(minutes) + " min";
-    auto label = std::to_string(minutes / 60) + " h";
+    if (minutes < 60) return std::to_string(minutes) + tr(" min");
+    auto label = std::to_string(minutes / 60) + tr(" h");
     if (const auto remainder = minutes % 60) {
         label += ' ';
-        label += std::to_string(remainder) + " min";
+        label += std::to_string(remainder) + tr(" min");
     }
     return label;
 }
@@ -116,7 +117,7 @@ void View::choose(StatPeriod period) {
     update(summaries[0], duration(stats.minutes));
     update(summaries[1], std::to_string(stats.active_days));
     update(summaries[2], stats.active_days ? duration(std::llround(static_cast<double>(stats.minutes) / stats.active_days)) : "—");
-    update(summaries[3], std::to_string(stats.longest_streak) + (stats.longest_streak == 1 ? " day" : " days"));
+    update(summaries[3], count_label(stats.longest_streak, "day", "days", "день", "дня", "дней"));
     update(summaries[4], stats.minutes ? decimal(stats.weighted_quality) + "%" : "—");
 
     while (auto* child = gtk_widget_get_first_child(legend)) gtk_box_remove(GTK_BOX(legend), child);
@@ -148,7 +149,7 @@ void View::choose(StatPeriod period) {
         }), this);
         append(legend, check);
     }
-    if (stats.series.empty()) append(legend, text("No activity in this period", "muted"));
+    if (stats.series.empty()) append(legend, text(tr("No activity in this period"), "muted"));
     resize(gtk_widget_get_width(graph));
 }
 
@@ -164,9 +165,11 @@ void View::resize(int width) {
         const int small = days / count;
         std::string sizes = std::to_string(small);
         if (days % count) sizes += "–" + std::to_string(small + 1);
-        update(resolution, "Each point averages hours per calendar day over " + sizes + " days.");
+        update(resolution, language() == Language::Russian
+            ? "Каждая точка показывает среднее число часов в день за интервал: " + sizes + " дн."
+            : "Each point averages hours per calendar day over " + sizes + " days.");
     } else {
-        update(resolution, "Daily totals · Move over the chart to see a date.");
+        update(resolution, tr("Daily totals · Move over the chart to see a date."));
     }
     gtk_widget_queue_draw(graph);
 }
@@ -197,7 +200,7 @@ void View::draw(cairo_t* cr, int width, int height) const {
     auto* style = gtk_widget_get_pango_context(graph);
     pango_layout_set_font_description(layout.get(), pango_context_get_font_description(style));
     ink(cr, "#3d5267");
-    draw_text(cr, layout.get(), "Hours / day", 12, 8);
+    draw_text(cr, layout.get(), tr("Hours / day"), 12, 8);
 
     const auto divisions = std::max(1, static_cast<int>(std::lround(top_value / step)));
     cairo_set_line_width(cr, 1);
@@ -222,7 +225,7 @@ void View::draw(cairo_t* cr, int width, int height) const {
 
     if (!any_visible) {
         ink(cr, "#526881");
-        draw_text(cr, layout.get(), stats.series.empty() ? "No recorded time in this period" : "Select projects to display",
+        draw_text(cr, layout.get(), stats.series.empty() ? tr("No recorded time in this period") : tr("Select projects to display"),
                   area.left + area.width / 2, area.top + area.height / 2 - 10, 0.5);
         return;
     }
@@ -276,20 +279,20 @@ std::string View::tooltip(int index) const {
     for (size_t s = 0; s < stats.series.size(); ++s) {
         const auto project = stats.series[s].project;
         if (!enabled[project] || plot[s][index] == 0) continue;
-        if (included++ < 10) description += "\n" + database[project].title + "  " + decimal(plot[s][index], "%.2f") + " h/day";
+        if (included++ < 10) description += "\n" + database[project].title + "  " + decimal(plot[s][index], "%.2f") + tr(" h/day");
         else ++others;
     }
     if (!included) description += "\n0 h/day";
-    if (others) description += "\n+" + std::to_string(others) + " more projects";
+    if (others) description += "\n+" + count_label(others, "more project", "more projects", "проект", "проекта", "проектов");
     return description;
 }
 
 } // namespace
 
 void show_statistics(GtkWindow* parent, const Database& database) {
-    auto* dialog = gtk_dialog_new_with_buttons("Statistics", parent,
+    auto* dialog = gtk_dialog_new_with_buttons(tr("Statistics"), parent,
                                                static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
-                                               "_Close", GTK_RESPONSE_CLOSE, nullptr);
+                                               tr("_Close"), GTK_RESPONSE_CLOSE, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 1060, 640);
     auto view = std::make_unique<View>(database);
     auto* state = view.get();
@@ -303,16 +306,16 @@ void show_statistics(GtkWindow* parent, const Database& database) {
     append(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
     auto* heading = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     append(panel, heading);
-    auto* title = text("Time by project", "project-title");
+    auto* title = text(tr("Time by project"), "project-title");
     gtk_widget_set_hexpand(title, true);
     append(heading, title);
     state->range = text("", "muted");
     gtk_label_set_ellipsize(GTK_LABEL(state->range), PANGO_ELLIPSIZE_END);
     append(heading, state->range);
     auto* options = gtk_string_list_new(nullptr);
-    for (const auto* period : period_names) gtk_string_list_append(options, period);
+    for (const auto* period : period_names) gtk_string_list_append(options, tr(period));
     auto* period = gtk_drop_down_new(G_LIST_MODEL(options), nullptr);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(period), GTK_ACCESSIBLE_PROPERTY_LABEL, "Statistics period", -1);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(period), GTK_ACCESSIBLE_PROPERTY_LABEL, tr("Statistics period"), -1);
     append(heading, period);
 
     auto* summary = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -321,12 +324,12 @@ void show_statistics(GtkWindow* parent, const Database& database) {
     for (size_t i = 0; i < labels.size(); ++i) {
         auto* metric = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         gtk_widget_add_css_class(metric, "stat-metric");
-        auto* caption = text(labels[i], "muted");
+        auto* caption = text(tr(labels[i]), "muted");
         gtk_label_set_ellipsize(GTK_LABEL(caption), PANGO_ELLIPSIZE_END);
         append(metric, caption);
         state->summaries[i] = text("", "stat-value");
         gtk_label_set_ellipsize(GTK_LABEL(state->summaries[i]), PANGO_ELLIPSIZE_END);
-        if (i == 4) gtk_widget_set_tooltip_text(metric, "Quality weighted by the minutes in each session.");
+        if (i == 4) gtk_widget_set_tooltip_text(metric, tr("Quality weighted by the minutes in each session."));
         append(metric, state->summaries[i]);
         append(summary, metric);
     }
@@ -340,12 +343,12 @@ void show_statistics(GtkWindow* parent, const Database& database) {
     gtk_widget_set_hexpand(state->graph, true);
     gtk_widget_set_vexpand(state->graph, true);
     gtk_widget_set_has_tooltip(state->graph, true);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(state->graph), GTK_ACCESSIBLE_PROPERTY_LABEL, "Hours per day by project", -1);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(state->graph), GTK_ACCESSIBLE_PROPERTY_LABEL, tr("Hours per day by project"), -1);
     append(content, state->graph);
     auto* legend_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
     gtk_widget_set_size_request(legend_panel, 178, -1);
     gtk_widget_add_css_class(legend_panel, "stat-legend");
-    append(legend_panel, text("Projects", "section-title"));
+    append(legend_panel, text(tr("Projects"), "section-title"));
     auto* legend_scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(legend_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(legend_scroll, true);

@@ -1,4 +1,5 @@
 #include "statistics.hpp"
+#include "i18n.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +37,14 @@ std::string stat_date(StatDay time, const char* format) {
     std::unique_ptr<GDateTime, decltype(&g_date_time_unref)> glib_date(
         g_date_time_new_utc(int(date.year()), unsigned(date.month()), unsigned(date.day()), 0, 0, 0), g_date_time_unref);
     if (!glib_date) return {};
-    std::unique_ptr<char, decltype(&g_free)> text(g_date_time_format(glib_date.get(), format), g_free);
+    std::string localized_format(format);
+    if (language() == Language::Russian) {
+        constexpr std::array months{"янв.", "февр.", "мар.", "апр.", "мая", "июн.",
+                                    "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."};
+        const auto token = localized_format.find("%b");
+        if (token != std::string::npos) localized_format.replace(token, 2, months[unsigned(date.month()) - 1]);
+    }
+    std::unique_ptr<char, decltype(&g_free)> text(g_date_time_format(glib_date.get(), localized_format.c_str()), g_free);
     return text ? text.get() : "";
 }
 

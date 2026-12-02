@@ -1,4 +1,5 @@
 #include "cloud.hpp"
+#include "i18n.hpp"
 #include "statistics.hpp"
 #include "storage.hpp"
 #include "theme.hpp"
@@ -51,6 +52,15 @@ const Evolution& evolution_for(int level) {
 
 std::string evolution_resource(const Evolution& evolution) {
     return std::string(resource_root) + "/evolutions/" + evolution.picture + ".png";
+}
+
+GdkTexture* load_evolution(const Evolution& evolution) {
+    const auto path = evolution_resource(evolution);
+    auto* data = g_resources_lookup_data(path.c_str(), G_RESOURCE_LOOKUP_FLAGS_NONE, nullptr);
+    if (!data) return nullptr;
+    auto* texture = gdk_texture_new_from_bytes(data, nullptr);
+    g_bytes_unref(data);
+    return texture;
 }
 
 void place_splash(GtkWindow* window) {
@@ -197,7 +207,8 @@ void clear_list(GtkWidget* list) {
 }
 
 void message(GtkWindow* parent, GtkMessageType type, const char* title, const std::string& detail) {
-    auto* dialog = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, type, GTK_BUTTONS_CLOSE, "%s", title);
+    auto* dialog = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, type, GTK_BUTTONS_NONE, "%s", title);
+    gtk_dialog_add_button(GTK_DIALOG(dialog), tr("_Close"), GTK_RESPONSE_CLOSE);
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", detail.c_str());
     g_signal_connect_swapped(dialog, "response", G_CALLBACK(gtk_window_destroy), dialog);
     gtk_window_present(GTK_WINDOW(dialog));
@@ -276,7 +287,7 @@ private:
     bool cloud_resync_ = false;
     bool cloud_waiting_for_file_ = false;
     bool cloud_conflict_ = false;
-    std::string cloud_message_ = "Connect a Google account to synchronize this journal.";
+    std::string cloud_message_ = tr("Connect a Google account to synchronize this journal.");
     std::string cloud_auth_url_;
     std::vector<std::string> cloud_heads_;
     std::vector<std::string> cloud_copies_;
@@ -319,6 +330,8 @@ private:
     void remove_project();
     void show_appearance();
     void show_evolution();
+    void show_language();
+    void change_language(Language selection);
     void show_cloud();
     void import_cloud_client();
     void start_cloud(CloudAction action);
@@ -339,27 +352,27 @@ void App::start(GFile* file) {
         build_window();
         try {
             cloud_ = read_cloud_settings();
-            if (cloud_.connected) cloud_status("Cloud pending", "Checking the linked Google Drive journal.");
-            else if (!cloud_.client.id.empty()) cloud_status("Cloud setup", "Credentials imported. Choose Sign in with Google.");
+            if (cloud_.connected) cloud_status(tr("Cloud pending"), tr("Checking the linked Google Drive journal."));
+            else if (!cloud_.client.id.empty()) cloud_status(tr("Cloud setup"), tr("Credentials imported. Choose Sign in with Google."));
         } catch (const std::exception& error) {
-            cloud_status("Cloud setup error", error.what());
+            cloud_status(tr("Cloud setup error"), error.what());
         }
     }
     if (file && has_modal_dialog()) {
-        status("Close the current dialog before opening another database.");
+        status(tr("Close the current dialog before opening another database."));
         return;
     }
     try {
         if (file) {
             std::unique_ptr<char, decltype(&g_free)> filename(g_file_get_path(file), g_free);
-            if (!filename) throw std::runtime_error("Choose a local .pme file.");
+            if (!filename) throw std::runtime_error(tr("Choose a local .pme file."));
             open_file(filename.get());
         } else if (first && cloud_.connected) {
             if (g_file_test(cloud_.path.c_str(), G_FILE_TEST_EXISTS)) open_file(cloud_.path);
             else {
                 cloud_waiting_for_file_ = true;
                 switch_to(cloud_.path, {}, read_settings(settings_path(cloud_.path)));
-                status("Waiting for the Google Drive copy of this journal.");
+                status(tr("Waiting for the Google Drive copy of this journal."));
             }
         } else if (first) {
             open_file(last_database(), true);
@@ -367,7 +380,7 @@ void App::start(GFile* file) {
     } catch (const std::exception& error) {
         if (path_.empty()) switch_to({}, {}, {});
         gtk_window_present(window_);
-        message(window_, GTK_MESSAGE_ERROR, "Could not open database", error.what());
+        message(window_, GTK_MESSAGE_ERROR, tr("Could not open database"), error.what());
         if (first && cloud_.connected) queue_cloud(1);
         return;
     }
@@ -451,7 +464,7 @@ void App::build_window() {
     gtk_widget_set_margin_top(status_line, 4);
     gtk_widget_set_margin_bottom(status_line, 4);
     add(status_line, status_);
-    cloud_status_ = action_button("Cloud off", "win.cloud");
+    cloud_status_ = action_button(tr("Cloud off"), "win.cloud");
     gtk_widget_add_css_class(cloud_status_, "cloud-indicator");
     add(status_line, cloud_status_);
     add(root, status_line);
@@ -525,16 +538,17 @@ void App::build_menu(GtkWidget* root) {
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(anchor), popover);
         add(bar, anchor);
     };
-    menu("File", MenuIcon::File, {{"New database…", "win.new-file", MenuIcon::New},
-        {"Open…", "win.open", MenuIcon::Open}, {"Save", "win.save", MenuIcon::Save},
-        {"Save As…", "win.save-as", MenuIcon::Save}, {"Quit", "win.quit", MenuIcon::Exit}});
-    menu("Progress", MenuIcon::Progress, {{"New…", "win.new-project", MenuIcon::New},
-        {"Edit project…", "win.edit-project", MenuIcon::Edit}, {"Delete project…", "win.delete-project", MenuIcon::Remove},
-        {"Edit entry", "win.edit-entry", MenuIcon::Edit}, {"Delete entry…", "win.delete-entry", MenuIcon::Remove},
-        {"Statistics…", "win.statistics", MenuIcon::Progress}});
-    menu("Settings", MenuIcon::Settings, {{"Appearance…", "win.appearance", MenuIcon::Appearance},
-        {"Cloud Sync…", "win.cloud", MenuIcon::Save}});
-    menu("Help", MenuIcon::Help, {{"About Progress Me", "win.about", MenuIcon::Help}});
+    menu(tr("File"), MenuIcon::File, {{tr("New database…"), "win.new-file", MenuIcon::New},
+        {tr("Open…"), "win.open", MenuIcon::Open}, {tr("Save"), "win.save", MenuIcon::Save},
+        {tr("Save As…"), "win.save-as", MenuIcon::Save}, {tr("Quit"), "win.quit", MenuIcon::Exit}});
+    menu(tr("Progress"), MenuIcon::Progress, {{tr("New…"), "win.new-project", MenuIcon::New},
+        {tr("Edit project…"), "win.edit-project", MenuIcon::Edit}, {tr("Delete project…"), "win.delete-project", MenuIcon::Remove},
+        {tr("Edit entry"), "win.edit-entry", MenuIcon::Edit}, {tr("Delete entry…"), "win.delete-entry", MenuIcon::Remove},
+        {tr("Statistics…"), "win.statistics", MenuIcon::Progress}});
+    menu(tr("Settings"), MenuIcon::Settings, {{tr("Appearance…"), "win.appearance", MenuIcon::Appearance},
+        {tr("Language…"), "win.language", MenuIcon::Settings},
+        {tr("Cloud Sync…"), "win.cloud", MenuIcon::Save}});
+    menu(tr("Help"), MenuIcon::Help, {{tr("About Progress Me"), "win.about", MenuIcon::Help}});
     add(root, bar);
 }
 
@@ -543,10 +557,10 @@ GtkWidget* App::build_sidebar() {
     gtk_widget_add_css_class(sidebar, "sidebar");
     gtk_widget_set_size_request(sidebar, 150, -1);
     auto* header = box(GTK_ORIENTATION_HORIZONTAL, 6);
-    add(header, label("Projects", "section-title"));
+    add(header, label(tr("Projects"), "section-title"));
     add(header, spacer());
     auto* create = action_button("+", "win.new-project");
-    gtk_widget_set_tooltip_text(create, "New progress project (Ctrl+N)");
+    gtk_widget_set_tooltip_text(create, tr("New progress project (Ctrl+N)"));
     add(header, create);
     add(sidebar, header);
     project_list_ = gtk_list_box_new();
@@ -566,9 +580,9 @@ GtkWidget* App::build_content() {
     auto* empty = box(GTK_ORIENTATION_VERTICAL, 12);
     gtk_widget_set_halign(empty, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(empty, GTK_ALIGN_CENTER);
-    add(empty, label("Start a progress log", "project-title"));
-    add(empty, label("Create a project for something you work on or learn.", "muted"));
-    auto* create = action_button("New progress project…", "win.new-project");
+    add(empty, label(tr("Start a progress log"), "project-title"));
+    add(empty, label(tr("Create a project for something you work on or learn."), "muted"));
+    auto* create = action_button(tr("New progress project…"), "win.new-project");
     gtk_widget_set_halign(create, GTK_ALIGN_START);
     gtk_widget_add_css_class(create, "accent");
     add(empty, create);
@@ -604,7 +618,7 @@ GtkWidget* App::build_form() {
     gtk_widget_set_hexpand(project_title_, true);
     add(heading, identity_);
     add(heading, project_title_);
-    add(heading, action_button("Edit project…", "win.edit-project"));
+    add(heading, action_button(tr("Edit project…"), "win.edit-project"));
     add(panel, heading);
     description_ = label("", "muted");
     gtk_label_set_wrap(GTK_LABEL(description_), true);
@@ -612,10 +626,10 @@ GtkWidget* App::build_form() {
     add(panel, description_);
 
     auto* first = box(GTK_ORIENTATION_HORIZONTAL, 8);
-    entry_title_ = label("New entry", "section-title");
+    entry_title_ = label(tr("New entry"), "section-title");
     add(first, entry_title_);
     add(first, spacer());
-    auto* date_label = label("Date");
+    auto* date_label = label(tr("Date"));
     add(first, date_label);
     date_ = entry("YYYY-MM-DD");
     gtk_editable_set_width_chars(GTK_EDITABLE(date_), 11);
@@ -623,7 +637,7 @@ GtkWidget* App::build_form() {
     gtk_label_set_mnemonic_widget(GTK_LABEL(date_label), date_);
     add(first, date_);
     calendar_button_ = gtk_menu_button_new();
-    gtk_menu_button_set_label(GTK_MENU_BUTTON(calendar_button_), "Calendar");
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(calendar_button_), tr("Calendar"));
     auto* popover = gtk_popover_new();
     calendar_ = gtk_calendar_new();
     gtk_popover_set_child(GTK_POPOVER(popover), calendar_);
@@ -677,20 +691,20 @@ GtkWidget* App::build_form() {
         return spin;
     };
     using Preset = std::pair<const char*, int>;
-    minutes_ = preset_row(0, "Minutes", std::array{Preset{"5 min",5}, Preset{"10",10}, Preset{"30",30},
-                                                  Preset{"1 h",60}, Preset{"2 h",120}, Preset{"3 h",180}}, G_MAXINT);
-    quality_ = preset_row(1, "Quality %", std::array{Preset{"10%",10}, Preset{"30%",30}, Preset{"50%",50},
+    minutes_ = preset_row(0, tr("Minutes"), std::array{Preset{tr("5 min"),5}, Preset{"10",10}, Preset{"30",30},
+                                                  Preset{tr("1 h"),60}, Preset{tr("2 h"),120}, Preset{tr("3 h"),180}}, G_MAXINT);
+    quality_ = preset_row(1, tr("Quality %"), std::array{Preset{"10%",10}, Preset{"30%",30}, Preset{"50%",50},
                                                    Preset{"70%",70}, Preset{"90%",90}, Preset{"100%",100}}, 100);
     add(panel, grid);
 
     auto* last = box(GTK_ORIENTATION_HORIZONTAL, 7);
-    note_ = entry("Notes (optional)");
+    note_ = entry(tr("Notes (optional)"));
     gtk_widget_set_hexpand(note_, true);
     gtk_editable_set_width_chars(GTK_EDITABLE(note_), 10);
     add(last, note_);
-    entry_cancel_ = action_button("Cancel edit", "win.cancel-entry");
+    entry_cancel_ = action_button(tr("Cancel edit"), "win.cancel-entry");
     add(last, entry_cancel_);
-    entry_save_ = action_button("Add entry", "win.add-entry");
+    entry_save_ = action_button(tr("Add entry"), "win.add-entry");
     gtk_widget_add_css_class(entry_save_, "accent");
     add(last, entry_save_);
     g_signal_connect_swapped(note_, "activate", G_CALLBACK(gtk_widget_activate), entry_save_);
@@ -705,17 +719,17 @@ GtkWidget* App::build_history() {
     auto* panel = box(GTK_ORIENTATION_VERTICAL, 7);
     gtk_widget_add_css_class(panel, "panel");
     auto* heading = box(GTK_ORIENTATION_HORIZONTAL, 9);
-    add(heading, label("Progress log", "log-heading"));
+    add(heading, label(tr("Progress log"), "log-heading"));
     entry_count_ = label("", "muted");
     add(heading, entry_count_);
     add(heading, spacer());
-    add(heading, action_button("Edit", "win.edit-entry"));
-    add(heading, action_button("Delete", "win.delete-entry"));
+    add(heading, action_button(tr("Edit"), "win.edit-entry"));
+    add(heading, action_button(tr("Delete"), "win.delete-entry"));
     add(panel, heading);
     auto* table = box(GTK_ORIENTATION_VERTICAL);
     auto* columns = box(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_add_css_class(columns, "history-head");
-    for (const auto& field : {std::pair{"Date", 105}, {"Minutes", 70}, {"Quality", 66}, {"Notes", 0}}) {
+    for (const auto& field : {std::pair{tr("Date"), 105}, {tr("Minutes"), 70}, {tr("Quality"), 66}, {tr("Notes"), 0}}) {
         auto* name = label(field.first, "section-title");
         gtk_widget_set_size_request(name, field.second, -1);
         add(columns, name);
@@ -734,7 +748,7 @@ GtkWidget* App::build_history() {
         static_cast<App*>(data)->edit_entry(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "index")));
     }), this);
     add(table, scrolled(history_, true));
-    entry_empty_ = label("No entries yet. Add your first session above.", "muted");
+    entry_empty_ = label(tr("No entries yet. Add your first session above."), "muted");
     gtk_widget_set_margin_top(entry_empty_, 6);
     gtk_widget_set_margin_bottom(entry_empty_, 6);
     gtk_widget_set_margin_start(entry_empty_, 9);
@@ -760,7 +774,7 @@ GtkWidget* App::build_experience() {
     add(experience, heading);
     bar_ = gtk_progress_bar_new();
     gtk_widget_add_css_class(bar_, "experience");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(bar_), GTK_ACCESSIBLE_PROPERTY_LABEL, "Skill experience", -1);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(bar_), GTK_ACCESSIBLE_PROPERTY_LABEL, tr("Skill experience"), -1);
     add(experience, bar_);
     next_ = label("", "muted");
     gtk_label_set_wrap(GTK_LABEL(next_), true);
@@ -786,7 +800,7 @@ GtkWidget* App::build_experience() {
 void App::register_actions() {
     for (const auto* name : {"new-file", "open", "save", "save-as", "quit", "new-project", "edit-project",
          "delete-project", "add-entry", "edit-entry", "delete-entry", "cancel-entry", "appearance", "cloud",
-         "statistics", "evolution", "about"}) {
+         "statistics", "evolution", "language", "about"}) {
         auto* command = g_simple_action_new(name, nullptr);
         g_signal_connect(command, "activate", G_CALLBACK(+[](GSimpleAction* action, GVariant*, gpointer data) {
             static_cast<App*>(data)->action(g_action_get_name(G_ACTION(action)));
@@ -831,24 +845,25 @@ void App::action(const std::string& name) {
         else if (name == "cloud") show_cloud();
         else if (name == "statistics") show_statistics(window_, database_);
         else if (name == "evolution" && project()) show_evolution();
+        else if (name == "language") show_language();
         else if (name == "about")
-            gtk_show_about_dialog(window_, "program-name", "Progress Me", "version", "1.2.0",
-                "logo-icon-name", app_id, "comments", "A desktop log for projects, practice, and learning.", nullptr);
+            gtk_show_about_dialog(window_, "program-name", "Progress Me", "version", "1.3.0",
+                "logo-icon-name", app_id, "comments", tr("A desktop log for projects, practice, and learning."), nullptr);
     } catch (const std::exception& error) {
-        message(window_, GTK_MESSAGE_ERROR, "Could not complete the action", error.what());
+        message(window_, GTK_MESSAGE_ERROR, tr("Could not complete the action"), error.what());
     }
 }
 
 void App::chooser(const std::string& action) {
     const bool opening = action == "open";
     const bool empty = action == "new-file";
-    auto* native = gtk_file_chooser_native_new(opening ? "Open progress database" : (empty ? "New progress database" : "Save database as"),
+    auto* native = gtk_file_chooser_native_new(opening ? tr("Open progress database") : (empty ? tr("New progress database") : tr("Save database as")),
         window_, opening ? GTK_FILE_CHOOSER_ACTION_OPEN : GTK_FILE_CHOOSER_ACTION_SAVE,
-        opening ? "Open" : (empty ? "Create" : "Save"), "Cancel");
+        opening ? tr("Open") : (empty ? tr("Create") : tr("Save")), tr("Cancel"));
     file_dialog_ = GTK_NATIVE_DIALOG(native);
     auto* chooser = GTK_FILE_CHOOSER(native);
     auto* filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Progress Me databases (*.pme)");
+    gtk_file_filter_set_name(filter, tr("Progress Me databases (*.pme)"));
     gtk_file_filter_add_pattern(filter, "*.[pP][mM][eE]");
     gtk_file_chooser_add_filter(chooser, filter);
     if (!opening) gtk_file_chooser_set_current_name(chooser, empty ? "New Progress.pme" : "Progress Me.pme");
@@ -872,11 +887,11 @@ void App::chooser(const std::string& action) {
             std::unique_ptr<char, decltype(&g_free)> path(file ? g_file_get_path(file) : nullptr, g_free);
             g_clear_object(&file);
             try {
-                if (!path) throw std::runtime_error("Choose a local .pme file.");
+                if (!path) throw std::runtime_error(tr("Choose a local .pme file."));
                 if (operation == "open") self->open_file(path.get());
                 else self->save_as(path.get(), operation == "new-file");
             } catch (const std::exception& error) {
-                message(self->window_, GTK_MESSAGE_ERROR, "Database operation failed", error.what());
+                message(self->window_, GTK_MESSAGE_ERROR, tr("Database operation failed"), error.what());
             }
         }
         g_object_unref(dialog);
@@ -897,7 +912,7 @@ void App::open_file(const std::string& path, bool create_default) {
         settings_error = error.what();
     }
     switch_to(path, std::move(database), settings);
-    if (!settings_error.empty()) status("Could not read layout settings — " + settings_error);
+    if (!settings_error.empty()) status(tr("Could not read layout settings — ") + settings_error);
 }
 
 void App::switch_to(std::string path, Database database, Settings settings) {
@@ -910,12 +925,12 @@ void App::switch_to(std::string path, Database database, Settings settings) {
     refresh_projects(settings_.selected);
     apply_theme(css_, settings_.theme);
     apply_layout();
-    status(path_.empty() ? "Open or create a .pme database." : path_);
+    status(path_.empty() ? tr("Open or create a .pme database.") : path_);
     if (path_.empty()) return;
     try {
         remember_database(path_);
     } catch (const std::exception& error) {
-        status("Could not remember the last database — " + std::string(error.what()));
+        status(tr("Could not remember the last database — ") + std::string(error.what()));
     }
 }
 
@@ -925,17 +940,17 @@ void App::save_as(std::string path, bool empty) {
     if (!has_extension) {
         path += ".pme";
         if (g_file_test(path.c_str(), G_FILE_TEST_EXISTS))
-            throw std::runtime_error("This .pme file already exists. Select it by its full name to confirm replacement.");
+            throw std::runtime_error(tr("This .pme file already exists. Select it by its full name to confirm replacement."));
     }
     if (empty && g_file_test(path.c_str(), G_FILE_TEST_EXISTS))
-        throw std::runtime_error("Choose a new filename or use File → Open.");
+        throw std::runtime_error(tr("Choose a new filename or use File → Open."));
     if (path == path_) {
         write_database(database_);
         save_settings_now(true);
         return;
     }
     if (cloud_.connected && cloud_waiting_for_file_ && path == cloud_.path)
-        throw std::runtime_error("Restore the linked cloud journal or disconnect it before saving to this path.");
+        throw std::runtime_error(tr("Restore the linked cloud journal or disconnect it before saving to this path."));
     Database copy = empty ? Database{} : database_;
     Settings layout = settings_;
     if (empty) layout.selected = 0;
@@ -946,9 +961,9 @@ void App::save_as(std::string path, bool empty) {
 
 void App::write_database(const Database& database) {
     if (cloud_waiting_for_file_ && path_ == cloud_.path)
-        throw std::runtime_error("The linked Google Drive journal is still awaiting a local copy.");
+        throw std::runtime_error(tr("The linked Google Drive journal is still awaiting a local copy."));
     save_database(path_, database);
-    status("Saved • " + path_);
+    status(tr("Saved • ") + path_);
     if (cloud_.connected && cloud_.path == path_) queue_cloud(2);
 }
 
@@ -958,7 +973,7 @@ bool App::save_settings_now(bool show_error) {
         save_settings(settings_path(path_), settings_);
         return true;
     } catch (const std::exception& error) {
-        if (show_error) status("Could not save layout settings — " + std::string(error.what()));
+        if (show_error) status(tr("Could not save layout settings — ") + std::string(error.what()));
         return false;
     }
 }
@@ -1009,7 +1024,7 @@ void App::refresh_projects(int selected) {
         gtk_list_box_append(GTK_LIST_BOX(project_list_), row);
     }
     const auto count = database_.size();
-    set_label(project_count_, std::to_string(count) + (count == 1 ? " project" : " projects"));
+    set_label(project_count_, count_label(count, "project", "projects", "проект", "проекта", "проектов"));
     selected = database_.empty() ? -1 : std::clamp(selected, 0, static_cast<int>(count) - 1);
     if (selected >= 0) gtk_list_box_select_row(GTK_LIST_BOX(project_list_),
         gtk_list_box_get_row_at_index(GTK_LIST_BOX(project_list_), selected));
@@ -1069,44 +1084,48 @@ void App::refresh_history() {
         g_object_set_data(G_OBJECT(row), "index", GINT_TO_POINTER(index));
         gtk_list_box_append(GTK_LIST_BOX(history_), row);
     }
-    set_label(entry_count_, std::to_string(order.size()) + (order.size() == 1 ? " entry" : " entries"));
+    set_label(entry_count_, count_label(order.size(), "entry", "entries", "запись", "записи", "записей"));
     gtk_widget_set_visible(entry_empty_, order.empty());
     const auto progress = calculate_progress(item->entries);
-    set_label(level_, "Skill level " + std::to_string(progress.level));
-    set_label(days_, std::to_string(progress.days) + (progress.days == 1 ? " active day" : " active days"));
+    set_label(level_, tr("Skill level ") + std::to_string(progress.level));
+    set_label(days_, count_label(progress.days, "active day", "active days", "активный день", "активных дня", "активных дней"));
     gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(bar_), progress.fraction);
-    set_label(next_, std::to_string(static_cast<int>(std::floor(progress.fraction * 100 + 1e-8))) + "% to level "
-        + std::to_string(progress.level + 1) + "  •  " + std::to_string(progress.next - progress.days)
-        + (progress.next - progress.days == 1 ? " day until " : " days until ")
-        + std::to_string(progress.next) + " active days");
+    const auto pct = std::to_string(static_cast<int>(std::floor(progress.fraction * 100 + 1e-8)));
+    const auto next_level = std::to_string(progress.level + 1);
+    const auto remaining = count_label(progress.next - progress.days, "day", "days", "день", "дня", "дней");
+    set_label(next_, language() == Language::Russian
+        ? pct + "% до уровня " + next_level + "  •  Осталось " + remaining
+        : pct + "% to level " + next_level + "  •  " + remaining + " remaining");
     const auto& evolution = evolution_for(progress.level);
     if (shown_evolution_ != &evolution) {
         shown_evolution_ = &evolution;
-        const auto asset = evolution_resource(evolution);
-        auto* full = gdk_texture_new_from_resource(asset.c_str());
-        auto* pixels = gdk_pixbuf_get_from_texture(full);
-        auto* portrait = gdk_pixbuf_scale_simple(pixels, 62, 62, GDK_INTERP_BILINEAR);
-        auto* texture = gdk_texture_new_for_pixbuf(portrait);
-        gtk_image_set_from_paintable(GTK_IMAGE(evolution_image_), GDK_PAINTABLE(texture));
-        g_object_unref(texture);
-        g_object_unref(portrait);
-        g_object_unref(pixels);
-        g_object_unref(full);
-        set_label(evolution_title_, evolution.title);
-        gtk_widget_set_tooltip_text(evolution_button_, evolution.lore);
+        if (auto* full = load_evolution(evolution)) {
+            auto* pixels = gdk_pixbuf_get_from_texture(full);
+            auto* portrait = gdk_pixbuf_scale_simple(pixels, 62, 62, GDK_INTERP_BILINEAR);
+            auto* texture = gdk_texture_new_for_pixbuf(portrait);
+            gtk_image_set_from_paintable(GTK_IMAGE(evolution_image_), GDK_PAINTABLE(texture));
+            g_object_unref(texture);
+            g_object_unref(portrait);
+            g_object_unref(pixels);
+            g_object_unref(full);
+        } else {
+            gtk_image_set_from_icon_name(GTK_IMAGE(evolution_image_), "image-missing-symbolic");
+        }
+        set_label(evolution_title_, tr(evolution.title));
+        gtk_widget_set_tooltip_text(evolution_button_, tr(evolution.lore));
     }
 }
 
 void App::reset_form() {
     editing_ = -1;
-    set_label(entry_title_, "New entry");
+    set_label(entry_title_, tr("New entry"));
     set_label(entry_error_, "");
     form_default_date_ = today();
     set_value(date_, form_default_date_);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(minutes_), 30);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(quality_), 100);
     set_value(note_, "");
-    gtk_button_set_label(GTK_BUTTON(entry_save_), "Add entry");
+    gtk_button_set_label(GTK_BUTTON(entry_save_), tr("Add entry"));
     gtk_widget_set_visible(entry_cancel_, false);
 }
 
@@ -1115,13 +1134,13 @@ void App::edit_entry(int index) {
     if (!item || index < 0 || static_cast<size_t>(index) >= item->entries.size()) return;
     const auto& record = item->entries[index];
     editing_ = index;
-    set_label(entry_title_, "Edit entry");
+    set_label(entry_title_, tr("Edit entry"));
     set_label(entry_error_, "");
     set_value(date_, record.date);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(minutes_), record.minutes);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(quality_), record.quality);
     set_value(note_, record.note);
-    gtk_button_set_label(GTK_BUTTON(entry_save_), "Save entry");
+    gtk_button_set_label(GTK_BUTTON(entry_save_), tr("Save entry"));
     gtk_widget_set_visible(entry_cancel_, true);
     gtk_widget_grab_focus(date_);
 }
@@ -1129,7 +1148,7 @@ void App::edit_entry(int index) {
 void App::save_entry() {
     const auto date = value(date_);
     if (!valid_date(date)) {
-        set_label(entry_error_, "Enter a valid date in YYYY-MM-DD format.");
+        set_label(entry_error_, tr("Enter a valid date in YYYY-MM-DD format."));
         gtk_widget_grab_focus(date_);
         return;
     }
@@ -1142,7 +1161,7 @@ void App::save_entry() {
     const int minutes = parse(minutes_);
     const int quality = parse(quality_);
     if (minutes < 1 || quality < 1 || quality > 100) {
-        set_label(entry_error_, "Use whole minutes above zero and a quality score between 1 and 100.");
+        set_label(entry_error_, tr("Use whole minutes above zero and a quality score between 1 and 100."));
         return;
     }
     auto& entries = project()->entries;
@@ -1174,8 +1193,8 @@ void App::remove_entry() {
     if (!item || !row) return;
     const int index = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "index"));
     auto* dialog = gtk_message_dialog_new(window_, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
-        "Delete the entry dated %s?", item->entries[index].date.c_str());
-    gtk_dialog_add_buttons(GTK_DIALOG(dialog), "_Cancel", GTK_RESPONSE_CANCEL, "_Delete", GTK_RESPONSE_ACCEPT, nullptr);
+        tr("Delete the entry dated %s?"), item->entries[index].date.c_str());
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog), tr("_Cancel"), GTK_RESPONSE_CANCEL, tr("_Delete"), GTK_RESPONSE_ACCEPT, nullptr);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
     g_object_set_data(G_OBJECT(dialog), "index", GINT_TO_POINTER(index));
     g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer data) {
@@ -1192,7 +1211,7 @@ void App::remove_entry() {
                 self->refresh_history();
             } catch (const std::exception& error) {
                 entries.insert(entries.begin() + offset, std::move(removed));
-                message(self->window_, GTK_MESSAGE_ERROR, "Could not delete the entry", error.what());
+                message(self->window_, GTK_MESSAGE_ERROR, tr("Could not delete the entry"), error.what());
             }
         }
         gtk_window_destroy(GTK_WINDOW(dialog));
@@ -1201,9 +1220,9 @@ void App::remove_entry() {
 }
 
 void App::show_editor(int index) {
-    const char* heading = index < 0 ? "New progress project" : "Edit progress project";
+    const char* heading = index < 0 ? tr("New progress project") : tr("Edit progress project");
     auto* dialog = gtk_dialog_new_with_buttons(heading, window_, GTK_DIALOG_MODAL,
-        "_Cancel", GTK_RESPONSE_CANCEL, index < 0 ? "_Create" : "_Save", GTK_RESPONSE_ACCEPT, nullptr);
+        tr("_Cancel"), GTK_RESPONSE_CANCEL, index < 0 ? tr("_Create") : tr("_Save"), GTK_RESPONSE_ACCEPT, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 510, 365);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
     auto* panel = box(GTK_ORIENTATION_VERTICAL, 8);
@@ -1211,18 +1230,18 @@ void App::show_editor(int index) {
     add(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
 
     const Project initial = index < 0 ? Project{} : database_[index];
-    auto* title = entry("Project name");
+    auto* title = entry(tr("Project name"));
     gtk_entry_set_max_length(GTK_ENTRY(title), 160);
     gtk_entry_set_activates_default(GTK_ENTRY(title), true);
     set_value(title, initial.title);
-    auto* title_label = label("Name", "section-title");
+    auto* title_label = label(tr("Name"), "section-title");
     gtk_label_set_mnemonic_widget(GTK_LABEL(title_label), title);
     add(panel, title_label);
     add(panel, title);
     auto* description = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(description), GTK_WRAP_WORD_CHAR);
     gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(description)), initial.description.c_str(), -1);
-    auto* description_label = label("Short description", "section-title");
+    auto* description_label = label(tr("Short description"), "section-title");
     gtk_label_set_mnemonic_widget(GTK_LABEL(description_label), description);
     add(panel, description_label);
     auto* description_scroll = scrolled(description, true);
@@ -1234,11 +1253,11 @@ void App::show_editor(int index) {
     if (!gdk_rgba_parse(&color, initial.color.c_str())) gdk_rgba_parse(&color, "#82aaff");
     auto* color_button = gtk_color_button_new_with_rgba(&color);
     gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(color_button), false);
-    gtk_color_button_set_title(GTK_COLOR_BUTTON(color_button), "Project color");
-    add(options, label("Color", "section-title"));
+    gtk_color_button_set_title(GTK_COLOR_BUTTON(color_button), tr("Project color"));
+    add(options, label(tr("Color"), "section-title"));
     add(options, color_button);
     add(options, spacer());
-    add(options, label("Icon", "section-title"));
+    add(options, label(tr("Icon"), "section-title"));
     auto* preview = box(GTK_ORIENTATION_HORIZONTAL);
     add(preview, small_icon(icons[std::clamp(initial.icon, 0, static_cast<int>(icons.size()) - 1)].asset));
     add(options, preview);
@@ -1275,7 +1294,7 @@ void App::show_editor(int index) {
             g_strstrip(title.data());
             title.resize(std::char_traits<char>::length(title.c_str()));
             if (title.empty()) {
-                set_label(editor->error, "Enter a name for this project.");
+                set_label(editor->error, tr("Enter a name for this project."));
                 gtk_widget_grab_focus(editor->title);
                 return;
             }
@@ -1319,9 +1338,9 @@ void App::show_editor(int index) {
 
 void App::remove_project() {
     auto* dialog = gtk_message_dialog_new(window_, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
-        "Delete “%s”?", project()->title.c_str());
-    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", "The project and all its entries will be removed from this database.");
-    gtk_dialog_add_buttons(GTK_DIALOG(dialog), "_Cancel", GTK_RESPONSE_CANCEL, "_Delete", GTK_RESPONSE_ACCEPT, nullptr);
+        tr("Delete “%s”?"), project()->title.c_str());
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", tr("The project and all its entries will be removed from this database."));
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog), tr("_Cancel"), GTK_RESPONSE_CANCEL, tr("_Delete"), GTK_RESPONSE_ACCEPT, nullptr);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
     g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer data) {
         auto* self = static_cast<App*>(data);
@@ -1335,7 +1354,7 @@ void App::remove_project() {
                 self->refresh_projects(index);
             } catch (const std::exception& error) {
                 db.insert(db.begin() + index, std::move(removed));
-                message(self->window_, GTK_MESSAGE_ERROR, "Could not delete the project", error.what());
+                message(self->window_, GTK_MESSAGE_ERROR, tr("Could not delete the project"), error.what());
             }
         }
         gtk_window_destroy(GTK_WINDOW(dialog));
@@ -1345,20 +1364,25 @@ void App::remove_project() {
 
 void App::show_evolution() {
     const auto& creature = evolution_for(calculate_progress(project()->entries).level);
-    auto* dialog = gtk_dialog_new_with_buttons(creature.title, window_,
+    auto* dialog = gtk_dialog_new_with_buttons(tr(creature.title), window_,
         static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
-        "_Close", GTK_RESPONSE_CLOSE, nullptr);
+        tr("_Close"), GTK_RESPONSE_CLOSE, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 390, -1);
     auto* panel = box(GTK_ORIENTATION_VERTICAL, 9);
     gtk_widget_add_css_class(panel, "evolution-gallery");
-    auto* image = gtk_picture_new_for_resource(evolution_resource(creature).c_str());
-    gtk_picture_set_content_fit(GTK_PICTURE(image), GTK_CONTENT_FIT_CONTAIN);
-    gtk_widget_set_size_request(image, 300, 300);
-    gtk_widget_set_halign(image, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(image, "evolution-backing");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(image), GTK_ACCESSIBLE_PROPERTY_LABEL, creature.title, -1);
-    add(panel, image);
-    auto* lore = label(creature.lore, "evolution-title");
+    if (auto* texture = load_evolution(creature)) {
+        auto* image = gtk_picture_new_for_paintable(GDK_PAINTABLE(texture));
+        g_object_unref(texture);
+        gtk_picture_set_content_fit(GTK_PICTURE(image), GTK_CONTENT_FIT_CONTAIN);
+        gtk_widget_set_size_request(image, 300, 300);
+        gtk_widget_set_halign(image, GTK_ALIGN_CENTER);
+        gtk_widget_add_css_class(image, "evolution-backing");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(image), GTK_ACCESSIBLE_PROPERTY_LABEL, tr(creature.title), -1);
+        add(panel, image);
+    } else {
+        add(panel, label(tr("Portrait unavailable"), "evolution-title"));
+    }
+    auto* lore = label(tr(creature.lore), "evolution-title");
     gtk_label_set_wrap(GTK_LABEL(lore), true);
     gtk_widget_set_halign(lore, GTK_ALIGN_CENTER);
     add(panel, lore);
@@ -1368,13 +1392,13 @@ void App::show_evolution() {
 }
 
 void App::show_appearance() {
-    auto* dialog = gtk_dialog_new_with_buttons("Appearance", window_, GTK_DIALOG_MODAL,
-        "_Close", GTK_RESPONSE_CLOSE, nullptr);
+    auto* dialog = gtk_dialog_new_with_buttons(tr("Appearance"), window_, GTK_DIALOG_MODAL,
+        tr("_Close"), GTK_RESPONSE_CLOSE, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 340, -1);
     auto* panel = box(GTK_ORIENTATION_VERTICAL, 9);
     gtk_widget_add_css_class(panel, "panel");
     add(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
-    add(panel, label("Theme", "section-title"));
+    add(panel, label(tr("Theme"), "section-title"));
     auto* list = gtk_string_list_new(nullptr);
     for (const char* name : theme_names) gtk_string_list_append(list, name);
     auto* choices = gtk_drop_down_new(G_LIST_MODEL(list), nullptr);
@@ -1392,6 +1416,78 @@ void App::show_appearance() {
     gtk_window_present(GTK_WINDOW(dialog));
 }
 
+void App::show_language() {
+    auto* dialog = gtk_dialog_new_with_buttons(tr("Language"), window_, GTK_DIALOG_MODAL,
+        tr("_Cancel"), GTK_RESPONSE_CANCEL, tr("_OK"), GTK_RESPONSE_ACCEPT, nullptr);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 300, -1);
+    auto* panel = box(GTK_ORIENTATION_VERTICAL, 9);
+    gtk_widget_add_css_class(panel, "panel");
+    auto* choices = gtk_drop_down_new_from_strings(std::array<const char*, 3>{"English", "Русский", nullptr}.data());
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(choices), static_cast<guint>(language()));
+    add(panel, choices);
+    add(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
+    g_object_set_data(G_OBJECT(dialog), "language-choices", choices);
+    g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer data) {
+        auto* self = static_cast<App*>(data);
+        auto* dropdown = GTK_DROP_DOWN(g_object_get_data(G_OBJECT(dialog), "language-choices"));
+        const auto selection = gtk_drop_down_get_selected(dropdown);
+        gtk_window_destroy(GTK_WINDOW(dialog));
+        if (response == GTK_RESPONSE_ACCEPT && selection <= 1) {
+            try {
+                self->change_language(static_cast<Language>(selection));
+            } catch (const std::exception& error) {
+                message(self->window_, GTK_MESSAGE_ERROR, tr("Could not save the language preference"), error.what());
+            }
+        }
+    }), this);
+    gtk_window_present(GTK_WINDOW(dialog));
+}
+
+void App::change_language(Language selection) {
+    if (selection == language()) return;
+    save_language(selection);
+    set_language(selection);
+    const int selected = selected_;
+    const int editing = editing_;
+    const auto date = value(date_);
+    const auto minutes = value(minutes_);
+    const auto quality = value(quality_);
+    const auto note = value(note_);
+    const auto default_date = form_default_date_;
+    restoring_ = true;
+    if (restore_timer_) g_source_remove(std::exchange(restore_timer_, 0u));
+    g_application_hold(G_APPLICATION(application_));
+    gtk_style_context_remove_provider_for_display(gtk_widget_get_display(GTK_WIDGET(window_)), GTK_STYLE_PROVIDER(css_));
+    gtk_window_destroy(window_);
+    shown_evolution_ = nullptr;
+    build_window();
+    refresh_projects(selected);
+    if (selected >= 0) {
+        if (editing >= 0) edit_entry(editing);
+        set_value(date_, date);
+        set_value(minutes_, minutes);
+        set_value(quality_, quality);
+        set_value(note_, note);
+        form_default_date_ = default_date;
+    }
+    apply_layout();
+    status(path_.empty() ? tr("Open or create a .pme database.") : path_);
+    if (!cloud_auth_url_.empty()) {
+        cloud_status(tr("Google sign-in…"), tr("Finish signing in in your browser."));
+    } else if (cloud_job_) {
+        cloud_status(tr("Cloud syncing…"), tr("Contacting Google Drive…"));
+    } else if (cloud_.connected) {
+        cloud_status(tr("Cloud pending"), tr("Checking the linked Google Drive journal."));
+        queue_cloud(1);
+    } else if (!cloud_.client.id.empty()) {
+        cloud_status(tr("Cloud setup"), tr("Credentials imported. Choose Sign in with Google."));
+    } else {
+        cloud_status(tr("Cloud off"), tr("Connect a Google account to synchronize this journal."));
+    }
+    gtk_window_present(window_);
+    g_application_release(G_APPLICATION(application_));
+}
+
 void App::cloud_status(const char* label, std::string detail) {
     cloud_message_ = std::move(detail);
     gtk_button_set_label(GTK_BUTTON(cloud_status_), label);
@@ -1402,9 +1498,9 @@ void App::cloud_status(const char* label, std::string detail) {
 void App::open_google_sign_in() {
     if (cloud_auth_url_.empty()) return;
     if (open_system_browser(cloud_auth_url_)) {
-        cloud_status("Google sign-in…", "Finish signing in in your browser.");
+        cloud_status(tr("Google sign-in…"), tr("Finish signing in in your browser."));
     } else {
-        cloud_status("Google sign-in…", "The browser did not open. Copy the sign-in link and paste it into your browser on this computer.");
+        cloud_status(tr("Google sign-in…"), tr("The browser did not open. Copy the sign-in link and paste it into your browser on this computer."));
         if (!has_modal_dialog()) show_cloud();
     }
 }
@@ -1435,18 +1531,18 @@ void App::start_cloud(CloudAction action) {
     if (!signing_in && !cloud_.connected) return;
     const auto target = cloud_.connected ? cloud_.path : path_;
     if (signing_in && (target.empty() || cloud_.client.id.empty())) {
-        cloud_status("Cloud setup", "Open a local journal and import Google Desktop OAuth credentials first.");
+        cloud_status(tr("Cloud setup"), tr("Open a local journal and import Google Desktop OAuth credentials first."));
         return;
     }
     if (action == CloudAction::RestoreCloud && path_ == target && has_unsaved_entry()) {
-        cloud_status("Cloud conflict", "Save or cancel the entry you are editing before restoring the cloud copy.");
+        cloud_status(tr("Cloud conflict"), tr("Save or cancel the entry you are editing before restoring the cloud copy."));
         return;
     }
     if (cloud_timer_) g_source_remove(std::exchange(cloud_timer_, 0u));
     cloud_resync_ = false;
     cloud_job_ = g_cancellable_new();
-    cloud_status(signing_in ? "Google sign-in…" : "Cloud syncing…",
-        signing_in ? "Finish signing in in your browser. You can cancel here." : "Contacting Google Drive…");
+    cloud_status(signing_in ? tr("Google sign-in…") : tr("Cloud syncing…"),
+        signing_in ? tr("Finish signing in in your browser. You can cancel here.") : tr("Contacting Google Drive…"));
     g_application_hold(G_APPLICATION(application_));
     auto* task = g_task_new(nullptr, cloud_job_, +[](GObject*, GAsyncResult* result, gpointer data) {
         auto* self = static_cast<App*>(data);
@@ -1507,7 +1603,7 @@ void App::finish_cloud(GTask* task) {
     }
     if (error) {
         const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
-        cloud_status(cancelled ? "Cloud paused" : "Cloud error", cancelled ? "Cloud operation cancelled." : error->message);
+        cloud_status(cancelled ? tr("Cloud paused") : tr("Cloud error"), cancelled ? tr("Cloud operation cancelled.") : error->message);
         g_clear_error(&error);
         queue_cloud(cancelled ? 60 : 90);
         return;
@@ -1516,12 +1612,12 @@ void App::finish_cloud(GTask* task) {
         if (result->download) {
             const auto& target = result->settings.path;
             if (path_ == target && (has_unsaved_entry() || has_modal_dialog())) {
-                cloud_status("Cloud update ready", "Finish the open editor or dialog to apply the cloud copy. Use Sync Now to retry.");
+                cloud_status(tr("Cloud update ready"), tr("Finish the open editor or dialog to apply the cloud copy. Use Sync Now to retry."));
                 queue_cloud(30);
                 return;
             }
             if (local_cloud_hash(target) != result->observed_hash) {
-                cloud_status("Cloud pending", "The local file changed during synchronization. Checking both copies again.");
+                cloud_status(tr("Cloud pending"), tr("The local file changed during synchronization. Checking both copies again."));
                 queue_cloud(2);
                 return;
             }
@@ -1531,7 +1627,7 @@ void App::finish_cloud(GTask* task) {
             if (path_ == target) {
                 database_ = std::move(downloaded);
                 refresh_projects(selected_);
-                status("Opened cloud journal • " + target);
+                status(tr("Opened cloud journal • ") + target);
             }
         } else if (job->action == CloudAction::Sync && !result->observed_hash.empty() &&
                    local_cloud_hash(result->settings.path) != result->observed_hash) {
@@ -1551,17 +1647,17 @@ void App::finish_cloud(GTask* task) {
         cloud_copies_ = std::move(result->conflict_files);
         if (job->action == CloudAction::SignOut) {
             cloud_waiting_for_file_ = false;
-            cloud_status("Cloud off", std::move(result->status));
+            cloud_status(tr("Cloud off"), std::move(result->status));
         } else if (job->action == CloudAction::SignIn) {
-            cloud_status("Cloud connected", std::move(result->status));
+            cloud_status(tr("Cloud connected"), std::move(result->status));
             retry = 1;
         } else {
-            const char* text = cloud_conflict_ ? "Cloud conflict" :
-                (cloud_waiting_for_file_ ? "Cloud waiting" : "Cloud synced");
+            const char* text = cloud_conflict_ ? tr("Cloud conflict") :
+                (cloud_waiting_for_file_ ? tr("Cloud waiting") : tr("Cloud synced"));
             cloud_status(text, std::move(result->status));
         }
     } catch (const std::exception& failure) {
-        cloud_status("Cloud error", failure.what());
+        cloud_status(tr("Cloud error"), failure.what());
         retry = 90;
     }
     queue_cloud(retry);
@@ -1569,16 +1665,16 @@ void App::finish_cloud(GTask* task) {
 
 void App::show_cloud() {
     enum { Import = 1, SignIn, SignOut, Sync, CancelWork, PublishLocal, RestoreCloud, OpenCopies, OpenSignIn, CopySignIn };
-    auto* dialog = gtk_dialog_new_with_buttons("Cloud Sync", window_, GTK_DIALOG_MODAL,
-        "_Close", GTK_RESPONSE_CLOSE, nullptr);
+    auto* dialog = gtk_dialog_new_with_buttons(tr("Cloud Sync"), window_, GTK_DIALOG_MODAL,
+        tr("_Close"), GTK_RESPONSE_CLOSE, nullptr);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), true);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 500, -1);
     auto* panel = box(GTK_ORIENTATION_VERTICAL, 9);
     gtk_widget_add_css_class(panel, "panel");
     add(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), panel);
-    add(panel, label("Google Drive", "log-heading"));
+    add(panel, label(tr("Google Drive"), "log-heading"));
     const auto& target = cloud_.connected ? cloud_.path : path_;
-    auto* journal = label(target.empty() ? "Open a journal to connect it." : target.c_str(), "muted");
+    auto* journal = label(target.empty() ? tr("Open a journal to connect it.") : target.c_str(), "muted");
     gtk_label_set_selectable(GTK_LABEL(journal), true);
     gtk_label_set_wrap(GTK_LABEL(journal), true);
     gtk_label_set_wrap_mode(GTK_LABEL(journal), PANGO_WRAP_WORD_CHAR);
@@ -1605,27 +1701,27 @@ void App::show_cloud() {
         if (!cloud_auth_actions_) {
             cloud_auth_actions_ = box(GTK_ORIENTATION_HORIZONTAL, 8);
             g_object_add_weak_pointer(G_OBJECT(cloud_auth_actions_), reinterpret_cast<gpointer*>(&cloud_auth_actions_));
-            button(cloud_auth_actions_, "Open sign-in page", OpenSignIn);
-            button(cloud_auth_actions_, "Copy sign-in link", CopySignIn);
+            button(cloud_auth_actions_, tr("Open sign-in page"), OpenSignIn);
+            button(cloud_auth_actions_, tr("Copy sign-in link"), CopySignIn);
             add(panel, cloud_auth_actions_);
             gtk_widget_set_visible(cloud_auth_actions_, !cloud_auth_url_.empty());
         }
-        button(row, "Cancel cloud operation", CancelWork);
+        button(row, tr("Cancel cloud operation"), CancelWork);
     } else if (cloud_.connected) {
-        button(row, "Sync Now", Sync);
-        button(row, "Sign in again…", SignIn);
-        button(row, "Disconnect", SignOut);
+        button(row, tr("Sync Now"), Sync);
+        button(row, tr("Sign in again…"), SignIn);
+        button(row, tr("Disconnect"), SignOut);
     } else {
-        button(row, "Import OAuth client JSON…", Import);
-        if (!cloud_.client.id.empty() && !target.empty()) button(row, "Sign in with Google", SignIn);
-        else add(panel, label("Import a Google Cloud OAuth client of type Desktop app.", "muted"));
+        button(row, tr("Import OAuth client JSON…"), Import);
+        if (!cloud_.client.id.empty() && !target.empty()) button(row, tr("Sign in with Google"), SignIn);
+        else add(panel, label(tr("Import a Google Cloud OAuth client of type Desktop app."), "muted"));
     }
     if (cloud_conflict_ && !cloud_job_) {
         auto* choices = box(GTK_ORIENTATION_HORIZONTAL, 8);
         add(panel, choices);
-        if (!cloud_copies_.empty()) button(choices, "Open conflict copies", OpenCopies);
-        if (g_file_test(target.c_str(), G_FILE_TEST_IS_REGULAR)) button(choices, "Publish local copy…", PublishLocal);
-        if (!cloud_heads_.empty()) button(choices, "Restore newest cloud copy…", RestoreCloud);
+        if (!cloud_copies_.empty()) button(choices, tr("Open conflict copies"), OpenCopies);
+        if (g_file_test(target.c_str(), G_FILE_TEST_IS_REGULAR)) button(choices, tr("Publish local copy…"), PublishLocal);
+        if (!cloud_heads_.empty()) button(choices, tr("Restore newest cloud copy…"), RestoreCloud);
     }
     g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer data) {
         auto* self = static_cast<App*>(data);
@@ -1637,7 +1733,7 @@ void App::show_cloud() {
             if (!self->cloud_auth_url_.empty()) {
                 auto* clipboard = gtk_widget_get_clipboard(GTK_WIDGET(dialog));
                 gdk_clipboard_set_text(clipboard, self->cloud_auth_url_.c_str());
-                self->cloud_status("Google sign-in…", "Link copied. Paste it into your browser on this computer, then return to Progress Me.");
+                self->cloud_status(tr("Google sign-in…"), tr("Link copied. Paste it into your browser on this computer, then return to Progress Me."));
             }
             return;
         }
@@ -1655,7 +1751,7 @@ void App::show_cloud() {
             auto* file = g_file_new_for_path(folder.c_str());
             auto* uri = g_file_get_uri(file);
             if (!g_app_info_launch_default_for_uri(uri, nullptr, nullptr))
-                message(self->window_, GTK_MESSAGE_INFO, "Cloud conflict copies", folder);
+                message(self->window_, GTK_MESSAGE_INFO, tr("Cloud conflict copies"), folder);
             g_free(uri);
             g_object_unref(file);
             break;
@@ -1664,11 +1760,11 @@ void App::show_cloud() {
         case RestoreCloud: {
             const bool publish = response == PublishLocal;
             auto* confirm = gtk_message_dialog_new(self->window_, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
-                GTK_BUTTONS_NONE, "%s", publish ? "Publish the local journal?" : "Restore the newest cloud journal?");
+                GTK_BUTTONS_NONE, "%s", publish ? tr("Publish the local journal?") : tr("Restore the newest cloud journal?"));
             gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm), "%s", publish
-                ? "Other devices will receive this version. The conflict copies remain available."
-                : "This version will become the current journal. The conflict copies remain available.");
-            gtk_dialog_add_buttons(GTK_DIALOG(confirm), "_Cancel", GTK_RESPONSE_CANCEL, "_Continue", GTK_RESPONSE_ACCEPT, nullptr);
+                ? tr("Other devices will receive this version. The conflict copies remain available.")
+                : tr("This version will become the current journal. The conflict copies remain available."));
+            gtk_dialog_add_buttons(GTK_DIALOG(confirm), tr("_Cancel"), GTK_RESPONSE_CANCEL, tr("_Continue"), GTK_RESPONSE_ACCEPT, nullptr);
             gtk_dialog_set_default_response(GTK_DIALOG(confirm), GTK_RESPONSE_CANCEL);
             g_object_set_data(G_OBJECT(confirm), "publish", GINT_TO_POINTER(publish));
             g_signal_connect(confirm, "response", G_CALLBACK(+[](GtkDialog* confirmation, int accepted, gpointer app) {
@@ -1688,11 +1784,11 @@ void App::show_cloud() {
 }
 
 void App::import_cloud_client() {
-    auto* chooser = gtk_file_chooser_native_new("Import Google Desktop OAuth client", window_,
-        GTK_FILE_CHOOSER_ACTION_OPEN, "Import", "Cancel");
+    auto* chooser = gtk_file_chooser_native_new(tr("Import Google Desktop OAuth client"), window_,
+        GTK_FILE_CHOOSER_ACTION_OPEN, tr("Import"), tr("Cancel"));
     file_dialog_ = GTK_NATIVE_DIALOG(chooser);
     auto* filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "OAuth client JSON (*.json)");
+    gtk_file_filter_set_name(filter, tr("OAuth client JSON (*.json)"));
     gtk_file_filter_add_pattern(filter, "*.json");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
     gtk_native_dialog_set_modal(file_dialog_, true);
@@ -1704,17 +1800,17 @@ void App::import_cloud_client() {
             std::unique_ptr<char, decltype(&g_free)> path(file ? g_file_get_path(file) : nullptr, g_free);
             g_clear_object(&file);
             try {
-                if (!path) throw std::runtime_error("Choose a local JSON file.");
+                if (!path) throw std::runtime_error(tr("Choose a local JSON file."));
                 auto settings = self->cloud_;
                 auto client = read_google_client(path.get());
                 if (settings.client.id != client.id) settings = {};
                 settings.client = std::move(client);
                 save_cloud_settings(settings);
                 self->cloud_ = std::move(settings);
-                self->cloud_status("Cloud setup", "Credentials imported. Choose Sign in with Google.");
+                self->cloud_status(tr("Cloud setup"), tr("Credentials imported. Choose Sign in with Google."));
                 self->show_cloud();
             } catch (const std::exception& error) {
-                message(self->window_, GTK_MESSAGE_ERROR, "Could not import OAuth credentials", error.what());
+                message(self->window_, GTK_MESSAGE_ERROR, tr("Could not import OAuth credentials"), error.what());
             }
         }
         g_object_unref(dialog);
@@ -1723,6 +1819,8 @@ void App::import_cloud_client() {
 }
 
 int run(int argc, char** argv) {
+    try { set_language(read_language()); }
+    catch (const std::exception&) { /* A damaged preference falls back to English. */ }
     g_set_application_name("Progress Me");
     auto* application = gtk_application_new(app_id, G_APPLICATION_HANDLES_OPEN);
     App app(application);

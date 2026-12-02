@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "storage.hpp"
 
 #include <algorithm>
@@ -147,7 +148,7 @@ std::optional<std::string> read_text(const std::string& path) {
 void write_text(const std::string& path, std::string_view contents) {
     GString parent(g_path_get_dirname(path.c_str()), g_free);
     if (g_mkdir_with_parents(parent.get(), 0700) != 0)
-        throw std::runtime_error("Cannot create the data directory.");
+        throw std::runtime_error(tr("Cannot create the data directory."));
     GError* error = nullptr;
     g_file_set_contents_full(path.c_str(), contents.empty() ? "" : contents.data(), contents.size(),
         static_cast<GFileSetContentsFlags>(G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE),
@@ -157,7 +158,7 @@ void write_text(const std::string& path, std::string_view contents) {
 
 Database read_database(const std::string& path) {
     const auto text = read_text(path);
-    if (!text) throw std::runtime_error("The database file does not exist.");
+    if (!text) throw std::runtime_error(tr("The database file does not exist."));
     return parse_database(*text);
 }
 
@@ -167,9 +168,9 @@ Database parse_database(std::string_view contents) {
     g_key_file_load_from_data(file.get(), contents.empty() ? "" : contents.data(), contents.size(), G_KEY_FILE_NONE, &error);
     check(error);
     if (int_value(file.get(), "Progress Me", "format") != 1)
-        throw std::runtime_error("Unsupported .pme file format.");
+        throw std::runtime_error(tr("Unsupported .pme file format."));
     const int count = int_value(file.get(), "Progress Me", "projects");
-    if (count < 0 || count > 10000) throw std::runtime_error("Invalid project count.");
+    if (count < 0 || count > 10000) throw std::runtime_error(tr("Invalid project count."));
     Database result;
     for (int i = 0; i < count; ++i) {
         auto group = group_name(i);
@@ -179,7 +180,7 @@ Database parse_database(std::string_view contents) {
                         string_value(file.get(), key, "color"),
                         int_value(file.get(), key, "icon"), {}};
         const int entries = int_value(file.get(), key, "entries");
-        if (entries < 0 || entries > 1000000) throw std::runtime_error("Invalid entry count.");
+        if (entries < 0 || entries > 1000000) throw std::runtime_error(tr("Invalid entry count."));
         for (int j = 0; j < entries; ++j) {
             auto section = entry_group(group, j);
             auto* entry = section.c_str();
@@ -188,7 +189,7 @@ Database parse_database(std::string_view contents) {
                          int_value(file.get(), entry, "quality"),
                          string_value(file.get(), entry, "note")};
             if (!valid_date(record.date) || record.minutes < 1 || record.quality < 1 || record.quality > 100)
-                throw std::runtime_error("Invalid date, duration, or quality in a progress entry.");
+                throw std::runtime_error(tr("Invalid date, duration, or quality in a progress entry."));
             project.entries.push_back(std::move(record));
         }
         result.push_back(std::move(project));
@@ -233,7 +234,7 @@ Settings read_settings(const std::string& path) {
             setting(f, "Layout", "sidebar", defaults.sidebar, 1, 16000),
             setting(f, "Layout", "form", defaults.form, 1, 16000),
             setting(f, "Layout", "history", defaults.history, 1, 16000),
-            setting(f, "Appearance", "theme", 0, 0, 5),
+            setting(f, tr("Appearance"), "theme", 0, 0, 5),
             setting(f, "Layout", "selected", 0, 0, 10000),
             setting(f, "Layout", "maximized", 0, 0, 1) != 0};
 }
@@ -248,7 +249,7 @@ void save_settings(const std::string& path, const Settings& settings) {
     g_key_file_set_integer(f, "Layout", "history", settings.history);
     g_key_file_set_integer(f, "Layout", "selected", settings.selected);
     g_key_file_set_integer(f, "Layout", "maximized", settings.maximized);
-    g_key_file_set_integer(f, "Appearance", "theme", settings.theme);
+    g_key_file_set_integer(f, tr("Appearance"), "theme", settings.theme);
     write(path, f);
 }
 

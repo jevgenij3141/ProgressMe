@@ -1,4 +1,5 @@
 #include "theme.hpp"
+#include "i18n.hpp"
 
 #include <algorithm>
 #include <string>
@@ -107,8 +108,8 @@ GtkWidget* small_icon(const char* asset, const char* description) {
     auto* area = gtk_drawing_area_new();
     gtk_widget_set_size_request(area, 16, 16);
     if (description) {
-        gtk_widget_set_tooltip_text(area, description);
-        gtk_accessible_update_property(GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL, description, -1);
+        gtk_widget_set_tooltip_text(area, tr(description));
+        gtk_accessible_update_property(GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL, tr(description), -1);
     }
     const auto path = std::string("/io/github/progressme/ProgressMe/ui/") + asset + ".png";
     auto* bytes = g_resources_lookup_data(path.c_str(), G_RESOURCE_LOOKUP_FLAGS_NONE, nullptr);

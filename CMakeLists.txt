@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ProgressMe VERSION 1.2.0 LANGUAGES C CXX)
+project(ProgressMe VERSION 1.3.0 LANGUAGES C CXX)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET gtk4>=4.8)
@@ -19,7 +19,7 @@ add_custom_command(
     VERBATIM)
 
 add_executable(ProgressMe WIN32 src/main.cpp src/storage.cpp src/theme.cpp
-    src/cloud.cpp src/cloud_platform.cpp src/statistics.cpp src/statistics_data.cpp "${RESOURCE_C}")
+    src/cloud.cpp src/cloud_platform.cpp src/statistics.cpp src/statistics_data.cpp src/i18n.cpp "${RESOURCE_C}")
 target_compile_features(ProgressMe PRIVATE cxx_std_20)
 target_compile_definitions(ProgressMe PRIVATE
     GDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_8

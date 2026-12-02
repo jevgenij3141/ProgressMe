@@ -1,3 +1,4 @@
+#include "i18n.hpp"
 #include "cloud.hpp"
 #include "cloud_platform.hpp"
 #include "storage.hpp"
@@ -59,10 +60,10 @@ bool valid_hash(std::string_view hash) {
 Parser parse_json(std::string_view body) {
     Parser parser(json_parser_new(), g_object_unref);
     if (!json_parser_load_from_data(parser.get(), body.empty() ? "" : body.data(), body.size(), nullptr))
-        throw std::runtime_error("Invalid JSON response or OAuth client file.");
+        throw std::runtime_error(tr("Invalid JSON response or OAuth client file."));
     auto* root = json_parser_get_root(parser.get());
     if (!root || !JSON_NODE_HOLDS_OBJECT(root))
-        throw std::runtime_error("Invalid JSON response or OAuth client file.");
+        throw std::runtime_error(tr("Invalid JSON response or OAuth client file."));
     return parser;
 }
 
@@ -74,7 +75,7 @@ std::string json_string(JsonObject* object, const char* field) {
 
 JsonArray* json_list(JsonObject* object, const char* field) {
     auto* member = json_object_get_member(object, field);
-    if (!member || !JSON_NODE_HOLDS_ARRAY(member)) throw std::runtime_error("Google returned an invalid file list.");
+    if (!member || !JSON_NODE_HOLDS_ARRAY(member)) throw std::runtime_error(tr("Google returned an invalid file list."));
     return json_node_get_array(member);
 }
 
@@ -142,14 +143,14 @@ std::string drive_error(const HttpResponse& response) {
         }
     }
     if (reasons.contains("SERVICE_DISABLED") || reasons.contains("accessNotConfigured")) {
-        const auto target = project.empty() ? std::string("the Google Cloud project for your OAuth client")
-                                            : "Google Cloud project " + project;
-        return "Enable Google Drive API in " + target + ". Wait a few minutes, then select Sync Now.";
+        const auto target = project.empty() ? std::string(tr("the Google Cloud project for your OAuth client"))
+                                            : tr("Google Cloud project ") + project;
+        return tr("Enable Google Drive API in ") + target + tr(". Wait a few minutes, then select Sync Now.");
     }
     if (reasons.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || reasons.contains("insufficientPermissions"))
-        return "Google Drive permission is missing. Select Sign in again and grant Progress Me access to its app data.";
+        return tr("Google Drive permission is missing. Select Sign in again and grant Progress Me access to its app data.");
     if (reasons.contains("domainPolicy"))
-        return "Your organization blocks this Google Drive connection. Check with your Google Workspace administrator.";
+        return tr("Your organization blocks this Google Drive connection. Check with your Google Workspace administrator.");
     return {};
 }
 
@@ -164,15 +165,15 @@ Token token_request(const std::string& body, GCancellable* cancel) {
     if (response.status == 400 || response.status == 401) {
         const auto parser = parse_json(response.body);
         const auto reason = json_string(json_node_get_object(json_parser_get_root(parser.get())), "error");
-        if (reason == "invalid_grant") throw std::runtime_error("Google authorization expired or was revoked. Sign in again.");
+        if (reason == "invalid_grant") throw std::runtime_error(tr("Google authorization expired or was revoked. Sign in again."));
         if (reason == "invalid_client" || reason == "unauthorized_client")
-            throw std::runtime_error("Google rejected the OAuth client. Check the Desktop app credentials.");
+            throw std::runtime_error(tr("Google rejected the OAuth client. Check the Desktop app credentials."));
     }
-    require_success(response, "Google authorization failed");
+    require_success(response, tr("Google authorization failed"));
     const auto parser = parse_json(response.body);
     auto* object = json_node_get_object(json_parser_get_root(parser.get()));
     Token token{json_string(object, "access_token"), json_string(object, "refresh_token")};
-    if (token.access.empty()) throw std::runtime_error("Google did not return an access token.");
+    if (token.access.empty()) throw std::runtime_error(tr("Google did not return an access token."));
     return token;
 }
 
@@ -181,11 +182,11 @@ std::string receive_code(GSocket* listener, const std::string& state, GCancellab
     while (true) {
         GError* error = nullptr;
         const auto remaining = deadline - g_get_monotonic_time();
-        if (remaining <= 0) throw std::runtime_error("Google sign-in timed out. Try again.");
+        if (remaining <= 0) throw std::runtime_error(tr("Google sign-in timed out. Try again."));
         if (!g_socket_condition_timed_wait(listener, G_IO_IN, remaining, cancel, &error)) {
             if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT)) {
                 g_error_free(error);
-                throw std::runtime_error("Google sign-in timed out. Try again.");
+                throw std::runtime_error(tr("Google sign-in timed out. Try again."));
             }
             check_gio(error);
         }
@@ -220,7 +221,7 @@ std::string receive_code(GSocket* listener, const std::string& state, GCancellab
             "\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " +
             std::to_string(html.size()) + "\r\n\r\n" + std::string(html);
         g_socket_send(client.get(), reply.data(), reply.size(), cancel, nullptr);
-        if (denied) throw std::runtime_error("Google access was declined.");
+        if (denied) throw std::runtime_error(tr("Google access was declined."));
         if (!code.empty()) return code;
         check_cancelled(cancel);
     }
@@ -265,10 +266,10 @@ Token browser_authorization(const GoogleClient& client, GCancellable* cancel,
 
 std::string google_account(const std::string& access, GCancellable* cancel) {
     const auto response = cloud_request("GET", userinfo_url, access, {}, {}, cancel);
-    require_success(response, "Could not identify the Google account");
+    require_success(response, tr("Could not identify the Google account"));
     const auto parser = parse_json(response.body);
     auto account = json_string(json_node_get_object(json_parser_get_root(parser.get())), "sub");
-    if (!valid_id(account)) throw std::runtime_error("Google returned an invalid account identifier.");
+    if (!valid_id(account)) throw std::runtime_error(tr("Google returned an invalid account identifier."));
     return account;
 }
 
@@ -280,19 +281,19 @@ Revision parse_revision(JsonObject* file) {
     Revision revision{json_string(file, "id"), {}, json_string(file, "createdTime"), {}};
     const auto metadata = json_string(file, "description");
     if (!valid_id(revision.id) || !metadata.starts_with(snapshot_header))
-        throw std::runtime_error("Google Drive returned an invalid Progress Me snapshot.");
+        throw std::runtime_error(tr("Google Drive returned an invalid Progress Me snapshot."));
     std::string_view data(metadata);
     data.remove_prefix(snapshot_header.size());
     const auto newline = data.find('\n');
     if (newline == std::string_view::npos || !valid_hash(data.substr(0, newline)))
-        throw std::runtime_error("A cloud snapshot is missing its checksum.");
+        throw std::runtime_error(tr("A cloud snapshot is missing its checksum."));
     revision.hash = data.substr(0, newline);
     data.remove_prefix(newline + 1);
     while (!data.empty()) {
         const auto end = data.find(',');
         const auto id = data.substr(0, end);
         if (!valid_id(id) || id == revision.id)
-            throw std::runtime_error("A cloud snapshot has an invalid parent revision.");
+            throw std::runtime_error(tr("A cloud snapshot has an invalid parent revision."));
         revision.parents.emplace_back(id);
         if (end == std::string_view::npos) break;
         data.remove_prefix(end + 1);
@@ -310,28 +311,28 @@ std::vector<Revision> cloud_heads(const std::string& access, GCancellable* cance
     do {
         const auto response = cloud_request("GET", query + (page.empty() ? "" : "&pageToken=" + url_encode(page)),
                                             access, {}, {}, cancel);
-        require_drive_success(response, "Could not list Google Drive versions");
+        require_drive_success(response, tr("Could not list Google Drive versions"));
         const auto parser = parse_json(response.body);
         auto* object = json_node_get_object(json_parser_get_root(parser.get()));
         auto* incomplete = json_object_get_member(object, "incompleteSearch");
         if (incomplete && JSON_NODE_HOLDS_VALUE(incomplete) && json_node_get_value_type(incomplete) == G_TYPE_BOOLEAN &&
             json_node_get_boolean(incomplete))
-            throw std::runtime_error("Google Drive returned an incomplete snapshot list. Try again later.");
+            throw std::runtime_error(tr("Google Drive returned an incomplete snapshot list. Try again later."));
         auto* items = json_object_has_member(object, "files") ? json_list(object, "files") : nullptr;
         const auto count = items ? json_array_get_length(items) : 0;
         for (guint i = 0; i < count; ++i) {
             auto* item = json_array_get_element(items, i);
-            if (!JSON_NODE_HOLDS_OBJECT(item)) throw std::runtime_error("Google Drive returned an invalid snapshot list.");
+            if (!JSON_NODE_HOLDS_OBJECT(item)) throw std::runtime_error(tr("Google Drive returned an invalid snapshot list."));
             auto revision = parse_revision(json_node_get_object(item));
             if (!files.insert(revision.id).second) continue;
             superseded.insert(revision.parents.begin(), revision.parents.end());
             revisions.push_back(std::move(revision));
         }
         page = json_string(object, "nextPageToken");
-        if (!page.empty() && !pages.insert(page).second) throw std::runtime_error("Google Drive repeated a page of results.");
+        if (!page.empty() && !pages.insert(page).second) throw std::runtime_error(tr("Google Drive repeated a page of results."));
     } while (!page.empty());
     std::erase_if(revisions, [&](const Revision& revision) { return superseded.contains(revision.id); });
-    if (revisions.empty() && !superseded.empty()) throw std::runtime_error("Invalid cloud revision history.");
+    if (revisions.empty() && !superseded.empty()) throw std::runtime_error(tr("Invalid cloud revision history."));
     std::sort(revisions.begin(), revisions.end(), [](const Revision& a, const Revision& b) {
         return std::pair{a.time, a.id} > std::pair{b.time, b.id};
     });
@@ -340,25 +341,25 @@ std::vector<Revision> cloud_heads(const std::string& access, GCancellable* cance
 
 std::string download_revision(const std::string& access, const Revision& revision, GCancellable* cancel) {
     auto response = cloud_request("GET", std::string(drive_api) + '/' + revision.id + "?alt=media", access, {}, {}, cancel);
-    require_drive_success(response, "Could not download the cloud journal");
-    if (content_hash(response.body) != revision.hash) throw std::runtime_error("Cloud journal checksum does not match.");
+    require_drive_success(response, tr("Could not download the cloud journal"));
+    if (content_hash(response.body) != revision.hash) throw std::runtime_error(tr("Cloud journal checksum does not match."));
     parse_database(response.body);
     return std::move(response.body);
 }
 
 std::string upload_revision(const std::string& access, const std::vector<Revision>& heads,
                             const std::string& hash, const std::string& bytes, GCancellable* cancel) {
-    if (bytes.size() > 63 * 1024 * 1024) throw std::runtime_error("This journal exceeds the cloud sync size limit.");
+    if (bytes.size() > 63 * 1024 * 1024) throw std::runtime_error(tr("This journal exceeds the cloud sync size limit."));
     const auto generated = cloud_request("GET", std::string(drive_api) + "/generateIds?count=1&space=appDataFolder",
                                          access, {}, {}, cancel);
-    require_drive_success(generated, "Could not reserve a Drive file ID");
+    require_drive_success(generated, tr("Could not reserve a Drive file ID"));
     const auto parser = parse_json(generated.body);
     auto* ids = json_list(json_node_get_object(json_parser_get_root(parser.get())), "ids");
     auto* item = json_array_get_length(ids) ? json_array_get_element(ids, 0) : nullptr;
     if (!item || !JSON_NODE_HOLDS_VALUE(item) || json_node_get_value_type(item) != G_TYPE_STRING)
-        throw std::runtime_error("Google Drive did not return a file ID.");
+        throw std::runtime_error(tr("Google Drive did not return a file ID."));
     const std::string id = json_node_get_string(item);
-    if (!valid_id(id)) throw std::runtime_error("Google Drive returned an invalid file ID.");
+    if (!valid_id(id)) throw std::runtime_error(tr("Google Drive returned an invalid file ID."));
 
     std::string description = std::string(snapshot_header) + hash + '\n';
     for (const auto& head : heads) {
@@ -388,7 +389,7 @@ std::string upload_revision(const std::string& access, const std::vector<Revisio
         response = cloud_request("POST", upload_url, access, "multipart/related; boundary=" + boundary, body, cancel);
     }
     if (response.status == 409) download_revision(access, Revision{id, hash, {}, {}}, cancel);
-    else require_drive_success(response, "Could not upload the journal to Google Drive");
+    else require_drive_success(response, tr("Could not upload the journal to Google Drive"));
     return id;
 }
 
@@ -413,7 +414,7 @@ CloudResult sync_journal(CloudAction action, CloudSettings settings, const std::
     const auto hash = local ? content_hash(*local) : "";
     const auto key = credential_key(settings);
     const auto refresh = read_refresh_token(key, cancel);
-    if (refresh.empty()) throw std::runtime_error("There is no saved Google authorization. Sign in again.");
+    if (refresh.empty()) throw std::runtime_error(tr("There is no saved Google authorization. Sign in again."));
     const auto token = token_request(form({{"client_id", settings.client.id}, {"client_secret", settings.client.secret},
         {"refresh_token", refresh}, {"grant_type", "refresh_token"}}), cancel);
     if (!token.refresh.empty()) store_refresh_token(key, token.refresh, cancel);
@@ -447,12 +448,12 @@ CloudResult sync_journal(CloudAction action, CloudSettings settings, const std::
 
     if (action == CloudAction::PublishLocal || action == CloudAction::RestoreCloud) {
         if (ids != acknowledged) {
-            conflict("Cloud versions changed while you were deciding. Review the new copies and retry.");
+            conflict(tr("Cloud versions changed while you were deciding. Review the new copies and retry."));
         } else if (action == CloudAction::PublishLocal && local) {
             if (heads.size() == 1 && hash == heads.front().hash) {
-                finish(heads.front().id, hash, "Synced with Google Drive.");
+                finish(heads.front().id, hash, tr("Synced with Google Drive."));
             } else {
-                finish(upload_revision(access, heads, hash, *local, cancel), hash, "Published the local journal.");
+                finish(upload_revision(access, heads, hash, *local, cancel), hash, tr("Published the local journal."));
             }
         } else if (action == CloudAction::RestoreCloud && !heads.empty()) {
             const auto& head = heads.front();
@@ -460,28 +461,28 @@ CloudResult sync_journal(CloudAction action, CloudSettings settings, const std::
             auto data = download_revision(access, head, cancel);
             const auto id = heads.size() > 1 ? upload_revision(access, heads, head.hash, data, cancel) : head.id;
             if (hash != head.hash) result.download = std::move(data);
-            finish(id, head.hash, "Restored the newest Google Drive copy.");
+            finish(id, head.hash, tr("Restored the newest Google Drive copy."));
         } else {
-            conflict("That copy is no longer available.");
+            conflict(tr("That copy is no longer available."));
         }
     } else if (heads.empty()) {
-        if (!local) result.status = "No local journal or Google Drive copy was found.";
-        else if (!result.settings.base.empty()) conflict("The Google Drive journal is missing. Review the local copy before publishing it.");
-        else finish(upload_revision(access, heads, hash, *local, cancel), hash, "Uploaded the journal to Google Drive.");
+        if (!local) result.status = tr("No local journal or Google Drive copy was found.");
+        else if (!result.settings.base.empty()) conflict(tr("The Google Drive journal is missing. Review the local copy before publishing it."));
+        else finish(upload_revision(access, heads, hash, *local, cancel), hash, tr("Uploaded the journal to Google Drive."));
     } else if (hashes.size() > 1) {
-        conflict("Different versions are available on Google Drive. Review the saved copies in Cloud Sync.");
+        conflict(tr("Different versions are available on Google Drive. Review the saved copies in Cloud Sync."));
     } else {
         const auto& latest = heads.front();
         if (hash == latest.hash) {
-            finish(latest.id, latest.hash, "Synced with Google Drive.");
+            finish(latest.id, latest.hash, tr("Synced with Google Drive."));
         } else if (!local || hash == result.settings.base_hash || (result.settings.base.empty() && local_empty)) {
             result.download = download_revision(access, latest, cancel);
-            finish(latest.id, latest.hash, "Downloaded the journal from Google Drive.");
+            finish(latest.id, latest.hash, tr("Downloaded the journal from Google Drive."));
         } else if (std::binary_search(ids.begin(), ids.end(), result.settings.base) ||
                    result.settings.base_hash == latest.hash) {
-            finish(upload_revision(access, heads, hash, *local, cancel), hash, "Uploaded local changes to Google Drive.");
+            finish(upload_revision(access, heads, hash, *local, cancel), hash, tr("Uploaded local changes to Google Drive."));
         } else {
-            conflict("Both the local and Google Drive journals have changes. The copies were preserved.");
+            conflict(tr("Both the local and Google Drive journals have changes. The copies were preserved."));
         }
     }
     return result;
@@ -491,18 +492,18 @@ CloudResult sync_journal(CloudAction action, CloudSettings settings, const std::
 
 GoogleClient read_google_client(const std::string& path) {
     const auto contents = read_text(path);
-    if (!contents) throw std::runtime_error("The OAuth credentials file could not be found.");
+    if (!contents) throw std::runtime_error(tr("The OAuth credentials file could not be found."));
     const auto parser = parse_json(*contents);
     auto* object = json_node_get_object(json_parser_get_root(parser.get()));
     auto* installed = json_object_get_member(object, "installed");
     if (!installed || !JSON_NODE_HOLDS_OBJECT(installed))
-        throw std::runtime_error("Choose the JSON for a Google OAuth client of type Desktop app.");
+        throw std::runtime_error(tr("Choose the JSON for a Google OAuth client of type Desktop app."));
     auto* client = json_node_get_object(installed);
     GoogleClient result{json_string(client, "client_id"), json_string(client, "client_secret")};
     constexpr std::string_view suffix = ".apps.googleusercontent.com";
     if (!result.id.ends_with(suffix) || !valid_id(std::string_view(result.id).substr(0, result.id.size() - suffix.size())) ||
         result.secret.empty() || result.secret.size() > 256)
-        throw std::runtime_error("The desktop OAuth file does not contain a valid client ID and secret.");
+        throw std::runtime_error(tr("The desktop OAuth file does not contain a valid client ID and secret."));
     return result;
 }
 
@@ -522,7 +523,7 @@ CloudSettings read_cloud_settings() {
         get("account"), get("local_path"), get("base"), get("base_hash")};
     if (settings.connected && (settings.client.id.empty() || settings.client.secret.empty() ||
                                !valid_id(settings.account) || settings.path.empty()))
-        throw std::runtime_error("The Google sync configuration is incomplete.");
+        throw std::runtime_error(tr("The Google sync configuration is incomplete."));
     return settings;
 }
 
@@ -559,10 +560,10 @@ CloudResult run_cloud(CloudAction action, CloudSettings settings, const std::str
                       const std::function<void(const std::string&)>& offer_sign_in_url) {
     if (action == CloudAction::SignIn) {
         const auto token = browser_authorization(settings.client, cancel, offer_sign_in_url);
-        if (token.refresh.empty()) throw std::runtime_error("Google did not grant offline access. Sign in again and approve access.");
+        if (token.refresh.empty()) throw std::runtime_error(tr("Google did not grant offline access. Sign in again and approve access."));
         const auto account = google_account(token.access, cancel);
         if (settings.connected && settings.account != account)
-            throw std::runtime_error("Choose the connected Google account, or disconnect it before switching accounts.");
+            throw std::runtime_error(tr("Choose the connected Google account, or disconnect it before switching accounts."));
         if (settings.path != selected_path || settings.account != account) {
             settings.base.clear();
             settings.base_hash.clear();
@@ -573,7 +574,7 @@ CloudResult run_cloud(CloudAction action, CloudSettings settings, const std::str
         settings.connected = true;
         CloudResult result;
         result.settings = std::move(settings);
-        result.status = "Signed in to Google.";
+        result.status = tr("Signed in to Google.");
         return result;
     }
     if (action == CloudAction::SignOut) {
@@ -581,7 +582,7 @@ CloudResult run_cloud(CloudAction action, CloudSettings settings, const std::str
         settings.connected = false;
         CloudResult result;
         result.settings = std::move(settings);
-        result.status = "Signed out of Google. The local journal is available.";
+        result.status = tr("Signed out of Google. The local journal is available.");
         return result;
     }
     return sync_journal(action, std::move(settings), acknowledged_heads, cancel);
