@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Progress Me
+Comment=Track project and learning progress
+Exec=ProgressMe %f
+Icon=io.github.progressme.ProgressMe
+Categories=Office;ProjectManagement;
+Terminal=false

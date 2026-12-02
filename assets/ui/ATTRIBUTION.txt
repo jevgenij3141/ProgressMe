@@ -1,0 +1,5 @@
+Adwaita Symbolic Icons, GNOME Project and contributors.
+https://gitlab.gnome.org/GNOME/adwaita-icon-theme
+Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/
+The supplied icons were rasterized to PNG and are tinted at runtime.

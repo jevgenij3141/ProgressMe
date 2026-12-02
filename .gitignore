@@ -1,0 +1,9 @@
+/build*/
+/dist/
+/google/
+*.pme
+*.pme.conf
+cloud.conf
+session.conf
+client_secret*.json
+credentials.json
